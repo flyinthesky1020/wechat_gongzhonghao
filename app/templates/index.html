@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>微信公众号文章导出工具</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: #f5f5f5;
+      color: #333;
+      min-height: 100vh;
+      padding: 24px 16px;
+    }
+
+    .container {
+      max-width: 800px;
+      margin: 0 auto;
+      background: #fff;
+      border-radius: 8px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.1);
+      overflow: hidden;
+    }
+
+    /* Header */
+    .header {
+      background: #1677ff;
+      color: #fff;
+      padding: 20px 28px;
+      text-align: center;
+    }
+    .header h1 {
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: 1px;
+    }
+
+    /* Tabs */
+    .tabs {
+      display: flex;
+      border-bottom: 2px solid #e8e8e8;
+      background: #fafafa;
+    }
+    .tab-btn {
+      flex: 1;
+      padding: 14px 0;
+      border: none;
+      background: transparent;
+      font-size: 15px;
+      cursor: pointer;
+      color: #666;
+      transition: color 0.2s, border-bottom 0.2s;
+      border-bottom: 3px solid transparent;
+      margin-bottom: -2px;
+    }
+    .tab-btn.active {
+      color: #1677ff;
+      border-bottom-color: #1677ff;
+      font-weight: 600;
+      background: #fff;
+    }
+    .tab-btn:hover:not(.active) {
+      color: #1677ff;
+      background: #f0f5ff;
+    }
+
+    /* Tab content */
+    .tab-content { display: none; padding: 24px 28px; }
+    .tab-content.active { display: block; }
+
+    /* Form elements */
+    .form-group {
+      margin-bottom: 18px;
+    }
+    label {
+      display: block;
+      font-size: 14px;
+      color: #555;
+      margin-bottom: 6px;
+      font-weight: 500;
+    }
+    input[type="text"],
+    input[type="url"],
+    textarea {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid #d9d9d9;
+      border-radius: 6px;
+      font-size: 14px;
+      font-family: inherit;
+      color: #333;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      background: #fff;
+    }
+    input[type="text"]:focus,
+    input[type="url"]:focus,
+    textarea:focus {
+      outline: none;
+      border-color: #1677ff;
+      box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.15);
+    }
+    textarea {
+      resize: vertical;
+      min-height: 72px;
+      font-size: 13px;
+    }
+
+    /* Account row (input + button) */
+    .account-row {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+    }
+    .account-row input { flex: 1; }
+
+    .hint {
+      font-size: 12px;
+      color: #999;
+      margin-top: 5px;
+    }
+
+    /* Cookie status */
+    .cookie-status-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 6px;
+    }
+    #cookie-status {
+      font-size: 13px;
+      padding: 2px 8px;
+      border-radius: 10px;
+      background: #f0f0f0;
+      color: #888;
+    }
+    #cookie-status.valid {
+      background: #f6ffed;
+      color: #52c41a;
+      border: 1px solid #b7eb8f;
+    }
+    #cookie-status.invalid {
+      background: #fff2f0;
+      color: #ff4d4f;
+      border: 1px solid #ffccc7;
+    }
+
+    /* Radio group */
+    .radio-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 6px;
+    }
+    .radio-group label {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      font-weight: normal;
+      font-size: 14px;
+      color: #333;
+      padding: 5px 12px;
+      border: 1px solid #d9d9d9;
+      border-radius: 20px;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .radio-group input[type="radio"] { accent-color: #1677ff; }
+    .radio-group label:has(input:checked) {
+      border-color: #1677ff;
+      background: #f0f5ff;
+      color: #1677ff;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 22px;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.2s, opacity 0.2s;
+    }
+    .btn-primary {
+      background: #1677ff;
+      color: #fff;
+    }
+    .btn-primary:hover { background: #0958d9; }
+    .btn-primary:disabled { opacity: 0.65; cursor: not-allowed; }
+
+    .btn-secondary {
+      background: #fff;
+      color: #1677ff;
+      border: 1px solid #1677ff;
+    }
+    .btn-secondary:hover { background: #f0f5ff; }
+    .btn-secondary:disabled { opacity: 0.65; cursor: not-allowed; }
+
+    .btn-sm {
+      padding: 8px 14px;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .btn-actions {
+      margin-top: 4px;
+    }
+
+    /* Spinner */
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(255,255,255,0.4);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      display: none;
+    }
+    .spinner.secondary {
+      border-color: rgba(22,119,255,0.3);
+      border-top-color: #1677ff;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Progress section */
+    #progress-section {
+      display: none;
+      padding: 20px 28px;
+      border-top: 1px solid #f0f0f0;
+    }
+    #progress-section.visible { display: block; }
+
+    .progress-label {
+      font-size: 13px;
+      color: #555;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .progress-track {
+      width: 100%;
+      height: 10px;
+      background: #f0f0f0;
+      border-radius: 5px;
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+    #progress-bar {
+      height: 100%;
+      width: 0%;
+      background: #52c41a;
+      border-radius: 5px;
+      transition: width 0.4s ease;
+    }
+
+    #log-area {
+      width: 100%;
+      height: 200px;
+      background: #1e1e1e;
+      color: #d4d4d4;
+      font-family: "SF Mono", "Fira Code", Consolas, "Liberation Mono", Menlo, monospace;
+      font-size: 12px;
+      padding: 12px;
+      border-radius: 6px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+      border: none;
+      resize: vertical;
+    }
+
+    /* Results section */
+    #results-section {
+      display: none;
+      padding: 20px 28px;
+      border-top: 1px solid #f0f0f0;
+    }
+    #results-section.visible { display: block; }
+
+    .results-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .results-header h3 {
+      font-size: 15px;
+      color: #333;
+    }
+
+    .results-table-wrap {
+      overflow-x: auto;
+      border-radius: 6px;
+      border: 1px solid #e8e8e8;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th {
+      background: #fafafa;
+      padding: 10px 14px;
+      text-align: left;
+      font-weight: 600;
+      color: #555;
+      border-bottom: 1px solid #e8e8e8;
+      white-space: nowrap;
+    }
+    td {
+      padding: 9px 14px;
+      border-bottom: 1px solid #f0f0f0;
+      color: #444;
+      vertical-align: middle;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr:nth-child(even) td { background: #fafafa; }
+    tr:hover td { background: #f0f5ff; }
+
+    td.title-cell {
+      max-width: 260px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    td a { color: #1677ff; text-decoration: none; }
+    td a:hover { text-decoration: underline; }
+
+    .divider {
+      border: none;
+      border-top: 1px solid #f0f0f0;
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <!-- Header -->
+  <div class="header">
+    <h1>微信公众号文章导出工具</h1>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab-btn active" id="tab-btn-single" onclick="switchTab('single')">单篇文章</button>
+    <button class="tab-btn" id="tab-btn-batch" onclick="switchTab('batch')">批量导出</button>
+  </div>
+
+  <!-- Tab: Single -->
+  <div class="tab-content active" id="tab-single">
+    <div class="form-group">
+      <label for="single-url">文章链接</label>
+      <input type="url" id="single-url" placeholder="https://mp.weixin.qq.com/s/...">
+    </div>
+    <div class="form-group">
+      <label for="single-cookie">Cookie（可选，用于获取阅读数等数据）</label>
+      <textarea id="single-cookie" placeholder="粘贴微信网页版 Cookie，可留空"></textarea>
+    </div>
+    <div class="btn-actions">
+      <button class="btn btn-primary" id="start-single-btn" onclick="startSingleScrape()">
+        <span class="spinner" id="single-spinner"></span>
+        开始导出
+      </button>
+    </div>
+  </div>
+
+  <!-- Tab: Batch -->
+  <div class="tab-content" id="tab-batch">
+    <div class="form-group">
+      <label for="batch-cookie">Cookie（必填）</label>
+      <textarea id="batch-cookie" placeholder="粘贴微信网页版 Cookie（用于抓取文章列表）"></textarea>
+    </div>
+
+    <div class="form-group">
+      <label>公众号（粘贴任意一篇该公众号的文章链接）</label>
+      <div class="account-row">
+        <input type="text" id="account-input" placeholder="https://mp.weixin.qq.com/s/...（自动提取公众号 ID）">
+        <button class="btn btn-secondary btn-sm" id="validate-cookie-btn" onclick="validateCookie()">
+          <span class="spinner secondary" id="validate-spinner"></span>
+          验证 Cookie
+        </button>
+      </div>
+      <div class="cookie-status-row">
+        <span id="cookie-status">未验证</span>
+      </div>
+      <p class="hint">粘贴公众号任意文章链接，自动提取 __biz（公众号唯一 ID）</p>
+    </div>
+
+    <div class="form-group">
+      <label>时间范围</label>
+      <div class="radio-group">
+        <label><input type="radio" name="time-range" value="7d" checked> 7 天</label>
+        <label><input type="radio" name="time-range" value="30d"> 30 天</label>
+        <label><input type="radio" name="time-range" value="180d"> 180 天</label>
+        <label><input type="radio" name="time-range" value="365d"> 1 年</label>
+        <label><input type="radio" name="time-range" value="all"> 全部</label>
+      </div>
+    </div>
+
+    <div class="btn-actions">
+      <button class="btn btn-primary" id="start-batch-btn" onclick="startBatchScrape()">
+        <span class="spinner" id="batch-spinner"></span>
+        开始批量导出
+      </button>
+    </div>
+  </div>
+
+  <hr class="divider">
+
+  <!-- Progress Section -->
+  <div id="progress-section">
+    <div class="progress-label">
+      <span id="progress-message">准备中…</span>
+      <span id="progress-percent">0%</span>
+    </div>
+    <div class="progress-track">
+      <div id="progress-bar"></div>
+    </div>
+    <textarea id="log-area" readonly></textarea>
+  </div>
+
+  <!-- Results Section -->
+  <div id="results-section">
+    <div class="results-header">
+      <h3>导出结果</h3>
+      <button class="btn btn-secondary btn-sm" id="open-folder-btn" onclick="openFolder()">
+        打开输出文件夹
+      </button>
+    </div>
+    <div class="results-table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>标题</th>
+            <th>日期</th>
+            <th>阅读</th>
+            <th>在看</th>
+            <th>文件</th>
+          </tr>
+        </thead>
+        <tbody id="results-body">
+          <!-- rows injected by JS -->
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  // ── Tab switching ─────────────────────────────────────────────────────────
+  function switchTab(tabName) {
+    document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+    document.getElementById('tab-' + tabName).classList.add('active');
+    document.getElementById('tab-btn-' + tabName).classList.add('active');
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+  function extractBiz(input) {
+    const match = input.match(/__biz=([^&\s]+)/);
+    return match ? decodeURIComponent(match[1]) : null;
+  }
+
+  function showProgressSection() {
+    document.getElementById('progress-section').classList.add('visible');
+  }
+
+  function updateProgress(percent, message) {
+    const pct = Math.max(0, Math.min(100, percent));
+    document.getElementById('progress-bar').style.width = pct + '%';
+    document.getElementById('progress-percent').textContent = pct + '%';
+    if (message) {
+      document.getElementById('progress-message').textContent = message;
+      appendLog(message);
+    }
+  }
+
+  function appendLog(message) {
+    const area = document.getElementById('log-area');
+    const timestamp = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    area.value += '[' + timestamp + '] ' + message + '\n';
+    area.scrollTop = area.scrollHeight;
+  }
+
+  function disableButtons() {
+    document.getElementById('start-single-btn').disabled = true;
+    document.getElementById('start-batch-btn').disabled = true;
+    document.getElementById('validate-cookie-btn').disabled = true;
+  }
+
+  function enableButtons() {
+    document.getElementById('start-single-btn').disabled = false;
+    document.getElementById('start-batch-btn').disabled = false;
+    document.getElementById('validate-cookie-btn').disabled = false;
+    document.getElementById('single-spinner').style.display = 'none';
+    document.getElementById('batch-spinner').style.display = 'none';
+    document.getElementById('validate-spinner').style.display = 'none';
+  }
+
+  function showSpinner(id) {
+    document.getElementById(id).style.display = 'inline-block';
+  }
+
+  // ── Cookie validation ─────────────────────────────────────────────────────
+  async function validateCookie() {
+    const cookie = document.getElementById('batch-cookie').value.trim();
+    const accountInput = document.getElementById('account-input').value.trim();
+    const statusEl = document.getElementById('cookie-status');
+
+    if (!cookie) {
+      alert('请先填写 Cookie');
+      return;
+    }
+
+    const biz = extractBiz(accountInput) || accountInput;
+
+    statusEl.className = '';
+    statusEl.textContent = '验证中…';
+    disableButtons();
+    showSpinner('validate-spinner');
+
+    try {
+      const res = await fetch('/api/validate-cookie', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cookie: cookie, biz: biz })
+      });
+      const data = await res.json();
+      if (data.valid) {
+        statusEl.className = 'valid';
+        statusEl.textContent = '✓ Cookie 有效' + (data.account_name ? '：' + data.account_name : '');
+      } else {
+        statusEl.className = 'invalid';
+        statusEl.textContent = '✗ Cookie 无效或已过期';
+      }
+    } catch (err) {
+      statusEl.className = 'invalid';
+      statusEl.textContent = '✗ 验证请求失败：' + err.message;
+    } finally {
+      enableButtons();
+    }
+  }
+
+  // ── Single article scrape ─────────────────────────────────────────────────
+  async function startSingleScrape() {
+    const url = document.getElementById('single-url').value.trim();
+    const cookie = document.getElementById('single-cookie').value.trim();
+
+    if (!url) {
+      alert('请输入文章链接');
+      return;
+    }
+
+    disableButtons();
+    showSpinner('single-spinner');
+    showProgressSection();
+    document.getElementById('log-area').value = '';
+    document.getElementById('results-section').classList.remove('visible');
+    updateProgress(0, '正在导出文章…');
+
+    try {
+      const res = await fetch('/api/scrape/single', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: url, cookie: cookie })
+      });
+      const data = await res.json();
+
+      if (res.ok && data.success) {
+        updateProgress(100, '✓ 导出完成！');
+        if (data.results && data.results.length > 0) {
+          showResults(data.results);
+        } else if (data.result) {
+          showResults([data.result]);
+        }
+      } else {
+        updateProgress(0, '✗ 导出失败：' + (data.message || data.error || '未知错误'));
+      }
+    } catch (err) {
+      appendLog('✗ 请求失败：' + err.message);
+    } finally {
+      enableButtons();
+    }
+  }
+
+  // ── Batch scrape ──────────────────────────────────────────────────────────
+  async function startBatchScrape() {
+    const cookie = document.getElementById('batch-cookie').value.trim();
+    const accountInput = document.getElementById('account-input').value.trim();
+    const timeRange = document.querySelector('input[name="time-range"]:checked').value;
+
+    if (!cookie) {
+      alert('请输入 Cookie');
+      return;
+    }
+
+    const biz = extractBiz(accountInput);
+    if (!biz) {
+      alert('请粘贴公众号的任意一篇文章链接（用于提取公众号ID）\n链接格式：https://mp.weixin.qq.com/s/...');
+      return;
+    }
+
+    // Use the raw URL as account name hint, backend may override
+    const accountName = accountInput;
+
+    disableButtons();
+    showSpinner('batch-spinner');
+    showProgressSection();
+    document.getElementById('log-area').value = '';
+    document.getElementById('results-section').classList.remove('visible');
+    updateProgress(0, '正在提交批量导出任务…');
+
+    try {
+      const res = await fetch('/api/scrape/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cookie: cookie, biz: biz, account_name: accountName, time_range: timeRange })
+      });
+      const data = await res.json();
+
+      if (res.ok && data.job_id) {
+        appendLog('任务已创建，Job ID: ' + data.job_id);
+        listenProgress(data.job_id);
+      } else {
+        updateProgress(0, '✗ 提交失败：' + (data.message || data.error || '未知错误'));
+        enableButtons();
+      }
+    } catch (err) {
+      appendLog('✗ 请求失败：' + err.message);
+      enableButtons();
+    }
+  }
+
+  // ── SSE progress listener ─────────────────────────────────────────────────
+  function listenProgress(jobId) {
+    const evtSource = new EventSource('/api/progress/' + jobId);
+
+    evtSource.onmessage = function(e) {
+      try {
+        const data = JSON.parse(e.data);
+        updateProgress(data.percent !== undefined ? data.percent : 0, data.message || '');
+      } catch (_) {
+        appendLog(e.data);
+      }
+    };
+
+    evtSource.addEventListener('done', function(e) {
+      evtSource.close();
+      try {
+        const data = JSON.parse(e.data);
+        updateProgress(100, '✓ 完成！共导出 ' + (data.results ? data.results.length : 0) + ' 篇文章');
+        if (data.results && data.results.length > 0) {
+          showResults(data.results);
+        }
+      } catch (_) {
+        appendLog('任务完成');
+      }
+      enableButtons();
+    });
+
+    evtSource.addEventListener('error', function(e) {
+      evtSource.close();
+      if (e.data) {
+        try {
+          const data = JSON.parse(e.data);
+          appendLog('✗ 错误：' + (data.message || '未知错误'));
+        } catch (_) {
+          appendLog('✗ 发生错误');
+        }
+      } else {
+        appendLog('✗ 连接中断');
+      }
+      enableButtons();
+    });
+
+    // Native onerror (connection-level errors, no data)
+    evtSource.onerror = function() {
+      if (evtSource.readyState === EventSource.CLOSED) {
+        // already closed by done/error handler — ignore
+        return;
+      }
+      evtSource.close();
+      appendLog('✗ SSE 连接异常，请检查后端服务');
+      enableButtons();
+    };
+  }
+
+  // ── Show results table ────────────────────────────────────────────────────
+  function showResults(results) {
+    const tbody = document.getElementById('results-body');
+    tbody.innerHTML = '';
+
+    results.forEach(function(item) {
+      const tr = document.createElement('tr');
+
+      // Title
+      const tdTitle = document.createElement('td');
+      tdTitle.className = 'title-cell';
+      if (item.url) {
+        const a = document.createElement('a');
+        a.href = item.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.title = item.title || '';
+        a.textContent = item.title || '（无标题）';
+        tdTitle.appendChild(a);
+      } else {
+        tdTitle.textContent = item.title || '（无标题）';
+        tdTitle.title = item.title || '';
+      }
+
+      // Date
+      const tdDate = document.createElement('td');
+      tdDate.textContent = item.date || item.publish_time || '-';
+
+      // Reads
+      const tdReads = document.createElement('td');
+      tdReads.textContent = item.reads !== undefined && item.reads !== null ? item.reads : '-';
+
+      // Likes (在看)
+      const tdLikes = document.createElement('td');
+      tdLikes.textContent = item.likes !== undefined && item.likes !== null ? item.likes : '-';
+
+      // File
+      const tdFile = document.createElement('td');
+      if (item.file) {
+        const filename = item.file.split('/').pop().split('\\').pop();
+        tdFile.textContent = filename;
+        tdFile.title = item.file;
+        tdFile.style.fontFamily = 'monospace';
+        tdFile.style.fontSize = '12px';
+        tdFile.style.color = '#888';
+      } else {
+        tdFile.textContent = '-';
+      }
+
+      tr.appendChild(tdTitle);
+      tr.appendChild(tdDate);
+      tr.appendChild(tdReads);
+      tr.appendChild(tdLikes);
+      tr.appendChild(tdFile);
+      tbody.appendChild(tr);
+    });
+
+    document.getElementById('results-section').classList.add('visible');
+  }
+
+  // ── Open output folder ────────────────────────────────────────────────────
+  async function openFolder() {
+    try {
+      const res = await fetch('/api/open-folder');
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert('无法打开文件夹：' + (data.message || data.error || res.statusText));
+      }
+    } catch (err) {
+      alert('请求失败：' + err.message);
+    }
+  }
+</script>
+</body>
+</html>

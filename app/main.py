@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -23,6 +24,7 @@ app = Flask(__name__)
 
 # In-memory job store: {job_id: {status, percent, messages, results, error}}
 jobs = {}
+_jobs_lock = threading.Lock()
 
 OUTPUT_BASE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "output")
 
@@ -73,21 +75,25 @@ def scrape_single():
     if "mp.weixin.qq.com" not in url:
         return jsonify({"success": False, "message": "URL格式不正确，应为 mp.weixin.qq.com/s/..."}), 400
 
+    output_dir = os.path.join(OUTPUT_BASE, "_单篇文章")
+    os.makedirs(output_dir, exist_ok=True)
+
     try:
-        # Determine output dir from URL (use "单篇文章" folder if no author known yet)
-        article_data = scrape_single_article(url, os.path.join(OUTPUT_BASE, "_单篇文章"), cookie)
+        article_data = scrape_single_article(url, output_dir, cookie)
+        comments = []
+        if cookie and article_data.get("comment_id"):
+            try:
+                comments = fetch_all_comments(article_data.get("comment_id", ""), cookie)
+                if comments:
+                    article_data["comments_count"] = len(comments)
+            except Exception:
+                pass
 
-        # Move to proper account folder once we know the author
-        author = article_data.get("author") or "_单篇文章"
-        output_dir = os.path.join(OUTPUT_BASE, _safe_dirname(author))
-
-        # Re-scrape or just update output_dir and save
-        article_data["images_dir"] = os.path.join(output_dir, "images")
-        filepath = save_article(article_data, [], output_dir)
+        filepath = save_article(article_data, comments, output_dir)
 
         return jsonify({
             "success": True,
-            "message": f"文章已保存",
+            "message": "文章已保存",
             "file": filepath,
             "title": article_data.get("title"),
             "author": article_data.get("author"),
@@ -120,6 +126,17 @@ def scrape_batch():
     if time_range not in ("7d", "30d", "180d", "365d", "all"):
         return jsonify({"success": False, "message": "时间范围无效"}), 400
 
+    # Clean up old completed jobs (older than 30 minutes)
+    cutoff = datetime.now().timestamp() - 1800
+    with _jobs_lock:
+        old_job_ids = [
+            jid for jid, j in jobs.items()
+            if j.get("status") in ("done", "error")
+            and datetime.fromisoformat(j.get("started_at", datetime.now().isoformat())).timestamp() < cutoff
+        ]
+        for jid in old_job_ids:
+            del jobs[jid]
+
     job_id = str(uuid.uuid4())
     jobs[job_id] = {
         "status": "running",
@@ -146,9 +163,10 @@ def _run_batch_job(job_id: str, cookie: str, biz: str, account_name: str, time_r
     output_dir = os.path.join(OUTPUT_BASE, _safe_dirname(account_name))
 
     def log(msg: str, percent: int = None):
-        job["messages"].append(msg)
-        if percent is not None:
-            job["percent"] = percent
+        with _jobs_lock:
+            job["messages"].append(msg)
+            if percent is not None:
+                job["percent"] = percent
 
     try:
         log("正在获取文章列表...", 0)
@@ -204,7 +222,14 @@ def _run_batch_job(job_id: str, cookie: str, biz: str, account_name: str, time_r
                 # Retry once
                 try:
                     article_data = scrape_single_article(article_url, output_dir, cookie)
-                    filepath = save_article(article_data, [], output_dir)
+                    retry_comments = []
+                    try:
+                        retry_comments = fetch_all_comments(article_data.get("comment_id", ""), cookie)
+                        if retry_comments:
+                            article_data["comments_count"] = len(retry_comments)
+                    except Exception:
+                        pass
+                    filepath = save_article(article_data, retry_comments, output_dir)
                     job["results"].append({"title": article_data.get("title"), "file": filepath})
                     log(f"  ✓ 重试成功: {os.path.basename(filepath)}")
                 except Exception as retry_e:
@@ -233,25 +258,30 @@ def progress_stream(job_id: str):
         sent_count = 0
         while True:
             if job_id not in jobs:
-                yield "data: {}\n\nevent: error\ndata: {\"message\": \"Job not found\"}\n\n"
+                yield "event: error\ndata: {\"message\": \"任务不存在\"}\n\n"
                 return
 
             job = jobs[job_id]
 
-            # Send any new messages
-            new_messages = job["messages"][sent_count:]
-            for msg in new_messages:
-                payload = json.dumps({"type": "log", "message": msg, "percent": job["percent"]}, ensure_ascii=False)
-                yield f"data: {payload}\n\n"
-                sent_count += 1
+            with _jobs_lock:
+                new_messages = list(job["messages"][sent_count:])
+                current_status = job["status"]
+                current_percent = job["percent"]
+                current_results = list(job.get("results", []))
+                current_error = job.get("error")
 
-            if job["status"] == "done":
-                payload = json.dumps({"results": job["results"], "percent": 100}, ensure_ascii=False)
+            for msg in new_messages:
+                payload = json.dumps({"type": "log", "message": msg, "percent": current_percent}, ensure_ascii=False)
+                yield f"data: {payload}\n\n"
+            sent_count += len(new_messages)
+
+            if current_status == "done":
+                payload = json.dumps({"results": current_results, "percent": 100}, ensure_ascii=False)
                 yield f"event: done\ndata: {payload}\n\n"
                 return
 
-            if job["status"] == "error":
-                payload = json.dumps({"message": job.get("error", "未知错误")}, ensure_ascii=False)
+            if current_status == "error":
+                payload = json.dumps({"message": current_error or "未知错误"}, ensure_ascii=False)
                 yield f"event: error\ndata: {payload}\n\n"
                 return
 
@@ -272,18 +302,15 @@ def progress_stream(job_id: str):
 def open_folder():
     """Open the output folder in macOS Finder."""
     os.makedirs(OUTPUT_BASE, exist_ok=True)
-    subprocess.run(["open", OUTPUT_BASE], check=False)
+    result = subprocess.run(["open", OUTPUT_BASE], capture_output=True)
+    if result.returncode != 0:
+        return jsonify({"success": False, "message": "无法打开文件夹"})
     return jsonify({"success": True})
 
 
 def _safe_dirname(name: str) -> str:
     """Convert account name to a safe directory name."""
-    import re
     safe = re.sub(r'[/\\:*?"<>|]', '', name)
     safe = safe.strip() or "未知公众号"
+    safe = os.path.basename(safe)  # prevent ../ traversal
     return safe
-
-
-if __name__ == "__main__":
-    os.makedirs(OUTPUT_BASE, exist_ok=True)
-    app.run(debug=True, host="127.0.0.1", port=5000, threaded=True)
