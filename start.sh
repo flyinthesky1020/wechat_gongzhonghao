@@ -18,4 +18,4 @@ source venv/bin/activate
 sleep 3 && open http://localhost:5000 &
 
 # Run Flask app
-python app/main.py
+python -m app.main
