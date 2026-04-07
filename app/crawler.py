@@ -365,5 +365,87 @@ def _guess_image_extension(url: str) -> str:
 # ---------------------------------------------------------------------------
 
 def fetch_all_comments(comment_id: str, cookie: str, progress_callback=None) -> list:
-    """Fetch all comments for an article. To be implemented in Task 6."""
-    return []
+    """
+    Fetch all comments for a WeChat article.
+
+    Returns list of comment dicts with keys:
+      nickname, create_time, content, like_num, reply_list
+
+    Each reply in reply_list has: nickname, create_time, content
+
+    WeChat Comments API:
+    GET https://mp.weixin.qq.com/mp/appmsg_comment
+        ?action=getcomment&content_id={comment_id}&offset=0&limit=100&f=json
+
+    Notes:
+    - Requires valid cookie
+    - Returns empty list if comments disabled (empty response or missing fields)
+    - `is_end` field in response indicates no more pages
+    - comment_id is the `appmsgid` from the article page JS variables
+    """
+    if not comment_id or not cookie:
+        return []
+
+    session = WeChatSession(cookie)
+    all_comments = []
+    offset = 0
+    limit = 100
+
+    while True:
+        if progress_callback:
+            progress_callback(f"正在获取评论... 第 {offset // limit + 1} 页")
+
+        params = {
+            "action": "getcomment",
+            "content_id": comment_id,
+            "offset": offset,
+            "limit": limit,
+            "f": "json",
+        }
+
+        try:
+            resp = session.get("https://mp.weixin.qq.com/mp/appmsg_comment", params=params)
+        except Exception:
+            break
+
+        try:
+            data = resp.json()
+        except (ValueError, Exception):
+            break
+
+        if data.get("ret") != 0:
+            break
+
+        comment_list = data.get("elected_comment", [])
+        if not comment_list:
+            break
+
+        for comment in comment_list:
+            parsed = _parse_comment(comment)
+            all_comments.append(parsed)
+
+        if data.get("is_end") == 1 or len(comment_list) < limit:
+            break
+
+        offset += len(comment_list)
+
+    return all_comments
+
+
+def _parse_comment(comment: dict) -> dict:
+    """Parse a single comment from WeChat API response."""
+    replies = []
+    for reply in comment.get("reply_list", {}).get("reply", []):
+        replies.append({
+            "nickname": reply.get("nick_name", "匿名用户"),
+            "create_time": reply.get("create_time", 0),
+            "content": reply.get("content", ""),
+        })
+
+    return {
+        "nickname": comment.get("nick_name", "匿名用户"),
+        "create_time": comment.get("create_time", 0),
+        "content": comment.get("content", ""),
+        "like_num": comment.get("like_num", 0),
+        "reply_list": replies,
+    }
