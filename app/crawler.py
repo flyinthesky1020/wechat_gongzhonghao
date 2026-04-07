@@ -49,6 +49,7 @@ class WeChatSession:
 
     def get(self, url, **kwargs):
         self._wait()
+        self._last_request_time = time.time()  # Update BEFORE request, handles timeout case
         try:
             resp = self.session.get(url, timeout=30, **kwargs)
             if resp.status_code == 429:
@@ -108,7 +109,10 @@ def fetch_article_list(biz: str, cookie: str, since_ts: int, progress_callback=N
         }
 
         resp = session.get("https://mp.weixin.qq.com/mp/profile_ext", params=params)
-        data = resp.json()
+        try:
+            data = resp.json()
+        except (ValueError, Exception):
+            raise CookieExpiredError("微信返回非JSON响应，可能需要重新登录或Cookie已失效")
 
         if data.get("ret") == -1:
             raise CookieExpiredError("Cookie已过期，请重新从Charles复制")
@@ -157,7 +161,7 @@ def _extract_article_info(ext_info: dict, publish_time: int) -> dict:
     """Extract article metadata from WeChat API response item."""
     return {
         "title": ext_info.get("title", "无标题"),
-        "url": ext_info.get("content_url", "").replace("\\u0026", "&").replace("amp;", ""),
+        "url": ext_info.get("content_url", "").replace("\\u0026", "&").replace("&amp;", "&"),
         "publish_time": publish_time,
         "cover_img": ext_info.get("cover", ""),
         "digest": ext_info.get("digest", ""),
@@ -187,7 +191,7 @@ def scrape_single_article(url: str, output_dir: str, cookie: str = None, progres
 
     resp = session.get(url)
 
-    if resp.status_code == 404:
+    if resp.status_code in (404, 410):
         raise ArticleNotFoundError("文章不存在或已被删除")
 
     resp.encoding = 'utf-8'
@@ -200,7 +204,7 @@ def scrape_single_article(url: str, output_dir: str, cookie: str = None, progres
     title = metadata.get("title") or (soup.find("h1", id="activity-name") or soup.find("h2", class_="rich_media_title") or soup.new_tag("h1")).get_text(strip=True) or "无标题"
     author = metadata.get("nick_name", "")
     publish_time = metadata.get("ct", 0)
-    date_str = datetime.fromtimestamp(int(publish_time)).strftime("%Y-%m-%d") if publish_time else ""
+    date_str = datetime.fromtimestamp(int(publish_time)).strftime("%Y-%m-%d") if publish_time and int(str(publish_time)) > 0 else ""
 
     # Extract main content
     content_div = soup.find("div", id="js_content")
@@ -218,7 +222,9 @@ def scrape_single_article(url: str, output_dir: str, cookie: str = None, progres
 
     content_soup = BeautifulSoup(content_html, 'lxml')
     download_images(content_soup, images_dir, url, session)
-    content_html = str(content_soup)
+    # lxml adds <html><body> wrappers - extract the original div back out
+    result_div = content_soup.find("div", id="js_content") or content_soup.find("div", class_="rich_media_content")
+    content_html = str(result_div) if result_div else str(content_soup)
 
     # Extract engagement metrics
     reads = metadata.get("read_num", 0)
@@ -235,7 +241,7 @@ def scrape_single_article(url: str, output_dir: str, cookie: str = None, progres
         "reads": reads,
         "likes": likes,
         "shares": shares,
-        "comments_count": 0,  # will be updated after fetching comments
+        "comments_count": metadata.get("comment_count", 0),
         "comment_id": str(comment_id),
         "images_dir": images_dir,
     }
@@ -324,7 +330,7 @@ def download_images(soup, images_dir: str, article_url: str, session: WeChatSess
             if not os.path.exists(local_path):
                 # Download with article URL as referer
                 headers = {"Referer": article_url}
-                img_resp = session.session.get(src, timeout=30, headers=headers)
+                img_resp = session.get(src, headers=headers)
                 img_resp.raise_for_status()
 
                 with open(local_path, "wb") as f:
@@ -344,6 +350,10 @@ def download_images(soup, images_dir: str, article_url: str, session: WeChatSess
 def _guess_image_extension(url: str) -> str:
     """Guess image file extension from URL."""
     url_path = url.split("?")[0].lower()
+    # WeChat CDN uses mmbiz_png, mmbiz_jpg etc. in the URL path
+    for segment, ext in [("mmbiz_png", ".png"), ("mmbiz_gif", ".gif"), ("mmbiz_webp", ".webp"), ("mmbiz_jpg", ".jpg"), ("mmbiz_jpeg", ".jpg")]:
+        if segment in url_path:
+            return ext
     for ext in [".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg"]:
         if ext in url_path:
             return ext
