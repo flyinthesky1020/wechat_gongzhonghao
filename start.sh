@@ -14,8 +14,8 @@ fi
 # Activate venv
 source venv/bin/activate
 
-# Open browser after 1 second and run Flask app
-sleep 1 && open http://localhost:5000 &
+# Open browser after 3 seconds and run Flask app
+sleep 3 && open http://localhost:5000 &
 
 # Run Flask app
 python app/main.py
