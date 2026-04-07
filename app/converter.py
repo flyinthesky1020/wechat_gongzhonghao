@@ -138,11 +138,14 @@ def article_to_markdown(article_data: dict, comments: list = None) -> str:
     # Escape title for YAML (wrap in quotes if it contains special chars)
     safe_title = title.replace('"', '\\"')
 
+    safe_author = author.replace('"', '\\"')
+    safe_url = url.replace('"', '\\"')
+
     frontmatter = f'''---
 title: "{safe_title}"
-author: "{author}"
-date: {date}
-url: {url}
+author: "{safe_author}"
+date: "{date}"
+url: "{safe_url}"
 reads: {reads}
 likes: {likes}
 shares: {shares}
