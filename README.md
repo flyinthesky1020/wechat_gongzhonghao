@@ -1,13 +1,17 @@
+<div align="center">
+
 # WeChat Official Account Article Exporter
 
-[中文](./README.zh-CN.md) | English
-
 Export WeChat Official Account articles to Markdown or PDF with QR-code login, batch scraping, and a local web UI.
+
+[中文](./README.zh-CN.md) | English
 
 ![Python](https://img.shields.io/badge/Python-3.8%2B-blue)
 ![Flask](https://img.shields.io/badge/Flask-3.0-lightgrey)
 ![Playwright](https://img.shields.io/badge/Playwright-Chromium-green)
 ![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Chromium-lightgrey)
+
+</div>
 
 ## Features
 

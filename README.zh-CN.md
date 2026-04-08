@@ -1,13 +1,17 @@
+<div align="center">
+
 # 微信公众号文章导出工具
 
-中文 | [English](./README.md)
-
 一个基于 Flask + Playwright 的本地工具，用来抓取微信公众号文章，并导出为 Markdown 或 PDF 文件，支持扫码登录、批量导出和本地网页操作界面。
+
+中文 | [English](./README.md)
 
 ![Python](https://img.shields.io/badge/Python-3.8%2B-blue)
 ![Flask](https://img.shields.io/badge/Flask-3.0-lightgrey)
 ![Playwright](https://img.shields.io/badge/Playwright-Chromium-green)
 ![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Chromium-lightgrey)
+
+</div>
 
 ## 功能特性
 
