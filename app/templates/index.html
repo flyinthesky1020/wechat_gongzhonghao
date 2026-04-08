@@ -95,6 +95,7 @@
     .hint { font-size: 12px; color: #999; margin-top: 5px; }
     .input-row { display: flex; gap: 10px; align-items: flex-start; }
     .input-row input { flex: 1; }
+    .inline-options { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 
     /* ── Account search results ────────────────────────────── */
     #account-results {
@@ -251,6 +252,13 @@
         <label for="single-url">文章链接</label>
         <input type="url" id="single-url" placeholder="https://mp.weixin.qq.com/s/...">
       </div>
+      <div class="form-group">
+        <label>导出格式</label>
+        <div class="radio-group">
+          <label><input type="radio" name="single-output-format" value="md" checked> Markdown</label>
+          <label><input type="radio" name="single-output-format" value="pdf"> PDF</label>
+        </div>
+      </div>
       <div class="btn-actions">
         <button class="btn btn-primary" id="start-single-btn" onclick="startSingleScrape()">
           <span class="spinner" id="single-spinner"></span>
@@ -299,6 +307,14 @@
           <input type="number" id="custom-days-input" min="1" max="3650" value="60"
             style="width:80px; padding:4px 8px; border:1px solid #d9d9d9; border-radius:6px; font-size:14px;">
           <span style="font-size:14px; color:#555;">天内的文章</span>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>导出格式</label>
+        <div class="radio-group">
+          <label><input type="radio" name="batch-output-format" value="md" checked> Markdown</label>
+          <label><input type="radio" name="batch-output-format" value="pdf"> PDF</label>
         </div>
       </div>
 
@@ -518,6 +534,7 @@
     accounts.forEach(function(acc) {
       const item = document.createElement('div');
       item.className = 'account-item';
+      item.dataset.fakeid = acc.fakeid || '';
 
       const firstChar = acc.nickname ? acc.nickname[0] : '公';
       const alias = acc.alias ? `<div class="account-alias">@${esc(acc.alias)}</div>` : '';
@@ -562,6 +579,7 @@
   // ── Single scrape ─────────────────────────────────────────────────────────
   async function startSingleScrape() {
     const url = document.getElementById('single-url').value.trim();
+    const outputFormat = document.querySelector('input[name="single-output-format"]:checked').value;
     if (!url) { alert('请输入文章链接'); return; }
 
     document.getElementById('start-single-btn').disabled = true;
@@ -575,7 +593,7 @@
       const res = await fetch('/api/scrape/single', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url })
+        body: JSON.stringify({ url, output_format: outputFormat })
       });
       const data = await res.json();
 
@@ -606,6 +624,7 @@
   async function startBatchScrape() {
     if (!selectedFakeid) { alert('请先搜索并选择一个公众号'); return; }
     const checked = document.querySelector('input[name="time-range"]:checked').value;
+    const outputFormat = document.querySelector('input[name="batch-output-format"]:checked').value;
     let timeRange = checked;
     if (checked === 'custom') {
       const days = parseInt(document.getElementById('custom-days-input').value, 10);
@@ -624,7 +643,7 @@
       const res = await fetch('/api/scrape/batch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fakeid: selectedFakeid, account_name: selectedAccountName, time_range: timeRange })
+        body: JSON.stringify({ fakeid: selectedFakeid, account_name: selectedAccountName, time_range: timeRange, output_format: outputFormat })
       });
       const data = await res.json();
 

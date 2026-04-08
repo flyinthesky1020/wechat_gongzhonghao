@@ -1,6 +1,6 @@
 # 微信公众号文章导出工具
 
-一个基于 Flask + Playwright 的本地工具，用来抓取微信公众号文章并导出为 Markdown 文件。
+一个基于 Flask + Playwright 的本地工具，用来抓取微信公众号文章，并导出为 Markdown 或 PDF 文件。
 
 当前版本的核心思路是：
 
@@ -20,8 +20,9 @@
 - 导出单篇公众号文章
 - 自动抓取文章标题、作者、日期、正文
 - 尝试抓取阅读数、点赞数、评论数和评论内容
-- 将每篇文章保存为独立 Markdown 文件
+- 将每篇文章保存为独立 Markdown 或 PDF 文件
 - 在网页界面查看任务进度、暂停、继续和取消批量任务
+- 在网页界面选择导出格式（Markdown / PDF）
 
 ## 项目结构
 
@@ -29,7 +30,7 @@
 app/
   auth.py              Playwright 登录态与已认证请求管理
   crawler.py           公众号搜索、文章列表拉取、正文与评论抓取
-  converter.py         HTML 转 Markdown、Markdown 文件保存
+  converter.py         Markdown / PDF 导出转换与保存
   main.py              Flask Web 服务与 API
   templates/index.html 前端页面
 docs/
@@ -46,6 +47,11 @@ output/                导出结果目录（已被 git 忽略）
 - Python 3.8+
 - macOS 或其他支持 Playwright Chromium 的环境
 
+首次运行前需要安装的依赖：
+
+- Python 包：见 [`requirements.txt`](/Users/haitao/Documents/wechat_gongzhonghao/requirements.txt)
+- Playwright Chromium 浏览器：由 `setup.sh` 自动安装
+
 初始化：
 
 ```bash
@@ -58,9 +64,15 @@ output/                导出结果目录（已被 git 忽略）
 ./start.sh
 ```
 
-启动后会打开浏览器，默认访问：
+如果 `5000` 端口被占用，可以自定义端口：
 
-[http://localhost:5000](http://localhost:5000)
+```bash
+PORT=5001 ./start.sh
+```
+
+启动后会自动打开浏览器，默认访问：
+
+[http://127.0.0.1:5000](http://127.0.0.1:5000)
 
 ## 使用流程
 
@@ -68,21 +80,28 @@ output/                导出结果目录（已被 git 忽略）
 2. 搜索目标公众号并选择账号
 3. 选择时间范围
 4. 发起批量导出，或直接输入文章链接导出单篇
-5. 导出的 Markdown 文件会保存到 `output/` 下对应目录
+5. 选择导出格式（Markdown 或 PDF）
+6. 导出的文件会保存到 `output/` 下对应目录
 
 ## 导出格式
 
-每篇文章会保存为一个 `.md` 文件，包含：
+支持两种导出格式：
+
+- `Markdown`：适合知识库、Obsidian、Git 仓库二次整理
+- `PDF`：基于浏览器渲染导出，尽量保留公众号图文内容流和图片位置
+
+Markdown 导出内容包含：
 
 - YAML frontmatter
 - 标题
 - 正文 Markdown
 - 评论区（如可获取）
 
-文件名格式大致为：
+Markdown / PDF 文件名格式大致为：
 
 ```text
 YYYY-MM-DD-文章标题.md
+YYYY-MM-DD-文章标题.pdf
 ```
 
 ## 依赖说明
@@ -102,6 +121,15 @@ YYYY-MM-DD-文章标题.md
 playwright install chromium
 ```
 
+如果你只想手动安装，等价步骤是：
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+playwright install chromium
+```
+
 ## 说明与限制
 
 - 这是一个本地运行工具，不是部署到云端的服务
@@ -109,6 +137,7 @@ playwright install chromium
 - 评论、阅读数、点赞数等数据不保证所有文章都能稳定获取
 - 批量抓取内置了随机等待、重试和限速退避，但仍可能触发平台限制
 - 需要你拥有可登录微信公众平台的账号
+- PDF 导出依赖浏览器渲染，复杂文章的视觉效果会尽量接近原文，但不承诺逐像素还原微信页面
 
 ## 关于 `docs/setup-guide.md`
 

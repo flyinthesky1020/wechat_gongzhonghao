@@ -11,15 +11,6 @@ from datetime import datetime, timedelta
 import requests
 from bs4 import BeautifulSoup
 
-# Network errors that should trigger a retry instead of skip
-_RETRYABLE = (
-    requests.Timeout,
-    requests.ConnectionError,
-    http.client.IncompleteRead,
-    http.client.RemoteDisconnected,
-)
-
-
 # ---------------------------------------------------------------------------
 # Custom Exceptions
 # ---------------------------------------------------------------------------
@@ -493,7 +484,7 @@ def _guess_image_extension(url: str) -> str:
 # Comments Fetcher
 # ---------------------------------------------------------------------------
 
-def fetch_all_comments(comment_id: str, cookie: str, progress_callback=None) -> list:
+def fetch_all_comments(comment_id: str, cookie: str = None, progress_callback=None) -> list:
     """
     Fetch all comments for a WeChat article.
 
@@ -504,10 +495,9 @@ def fetch_all_comments(comment_id: str, cookie: str, progress_callback=None) -> 
     GET https://mp.weixin.qq.com/mp/appmsg_comment
         ?action=getcomment&content_id={comment_id}&offset=0&limit=100&f=json
     """
-    if not comment_id or not cookie:
+    if not comment_id:
         return []
 
-    session = WeChatSession(cookie)
     all_comments = []
     offset = 0
     limit = 100
@@ -525,15 +515,18 @@ def fetch_all_comments(comment_id: str, cookie: str, progress_callback=None) -> 
         }
 
         try:
-            resp = session.get("https://mp.weixin.qq.com/mp/appmsg_comment", params=params)
+            if cookie:
+                session = WeChatSession(cookie)
+                resp = session.get("https://mp.weixin.qq.com/mp/appmsg_comment", params=params)
+                data = resp.json()
+            else:
+                from .auth import authenticated_get
+                data = authenticated_get("https://mp.weixin.qq.com/mp/appmsg_comment", params)
         except Exception:
             break
 
-        try:
-            data = resp.json()
-        except (ValueError, Exception):
-            break
-
+        if data.get("ret") == -1:
+            raise CookieExpiredError("登录已过期，请重新扫码登录")
         if data.get("ret") != 0:
             break
 

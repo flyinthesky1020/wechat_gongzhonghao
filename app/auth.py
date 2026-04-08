@@ -71,6 +71,30 @@ def get_credentials() -> tuple:
         return (None, _state.get("token"))
 
 
+def _extract_token_from_url(url: str):
+    if not url:
+        return None
+    m = re.search(r"[?&]token=(\d+)", url)
+    return m.group(1) if m else None
+
+
+def _set_token(token: str):
+    with _lock:
+        if _state["status"] == "success":
+            _state["token"] = token
+
+
+def _invalidate_login(message: str = "登录已失效，请重新扫码登录"):
+    _stop_event.set()
+    with _lock:
+        _state.update({
+            "status": "error",
+            "qr_b64": None,
+            "token": None,
+            "error": message,
+        })
+
+
 def start_login():
     """Launch Playwright in a background thread and begin login flow."""
     with _lock:
@@ -133,13 +157,31 @@ def authenticated_get(url: str, params: dict, extra_headers: dict = None) -> dic
     return _wait_for_result(req_id)
 
 
-def authenticated_post(url: str, data: dict, referer: str = "") -> dict:
-    """Authenticated POST through live Playwright session (includes all cookies)."""
-    if not is_logged_in():
-        raise RuntimeError("未登录，请先扫码登录")
-    req_id = str(uuid.uuid4())
-    _req_queue.put(("POST", req_id, url, data, {"_referer": referer}))
-    return _wait_for_result(req_id, timeout=20)
+def _sync_token(page):
+    token = _extract_token_from_url(page.url)
+    if token:
+        _set_token(token)
+        return token
+
+    try:
+        page.goto("https://mp.weixin.qq.com/", wait_until="domcontentloaded", timeout=30_000)
+        page.wait_for_timeout(1500)
+    except Exception:
+        pass
+
+    token = _extract_token_from_url(page.url)
+    if token:
+        _set_token(token)
+    return token
+
+
+def _response_ret(data):
+    if not isinstance(data, dict):
+        return None
+    base_resp = data.get("base_resp")
+    if isinstance(base_resp, dict) and "ret" in base_resp:
+        return base_resp.get("ret")
+    return data.get("ret")
 
 
 def navigate_and_extract_stats(article_url: str) -> dict:
@@ -266,6 +308,14 @@ def _browser_thread():
                 time.sleep(1)
 
             if not token:
+                with _lock:
+                    if _state["status"] != "success":
+                        _state.update({
+                            "status": "idle" if _stop_event.is_set() else "error",
+                            "qr_b64": None,
+                            "token": None,
+                            "error": None if _stop_event.is_set() else "扫码登录超时，请重试",
+                        })
                 browser.close()
                 return
 
@@ -280,7 +330,13 @@ def _browser_thread():
                     from urllib.parse import urlencode
 
                     if method == "GET":
-                        qs = urlencode(req_params)
+                        params = dict(req_params)
+                        if "token" in params:
+                            fresh_token = _sync_token(page)
+                            if not fresh_token:
+                                raise RuntimeError("登录已失效，请重新扫码登录")
+                            params["token"] = fresh_token
+                        qs = urlencode(params)
                         full_url = f"{req_url}?{qs}"
                         js = """
                         async (url) => {
@@ -299,10 +355,19 @@ def _browser_thread():
                         }
                         """
                         data = page.evaluate(js, full_url)
+                        ret = _response_ret(data)
+                        if ret in (-1, 200040):
+                            _invalidate_login("登录已过期，请重新扫码登录")
 
                     elif method == "POST":
                         referer = req_headers.get("_referer", "https://mp.weixin.qq.com/")
-                        body = urlencode(req_params)
+                        params = dict(req_params)
+                        if "token" in params:
+                            fresh_token = _sync_token(page)
+                            if not fresh_token:
+                                raise RuntimeError("登录已失效，请重新扫码登录")
+                            params["token"] = fresh_token
+                        body = urlencode(params)
                         js_args = {"url": req_url, "body": body, "referer": referer}
                         js = """
                         async (p) => {
@@ -323,6 +388,9 @@ def _browser_thread():
                         }
                         """
                         data = page.evaluate(js, js_args)
+                        ret = _response_ret(data)
+                        if ret in (-1, 200040):
+                            _invalidate_login("登录已过期，请重新扫码登录")
 
                     else:  # NAV — use context.request to fetch HTML then call getappmsgext
                         stat_json = {}

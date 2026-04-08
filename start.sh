@@ -14,8 +14,12 @@ fi
 # Activate venv
 source venv/bin/activate
 
+# Use configured port for both the browser URL and Flask
+PORT="${PORT:-5000}"
+HOST="${HOST:-127.0.0.1}"
+
 # Open browser after 3 seconds and run Flask app
-sleep 3 && open http://localhost:5000 &
+sleep 3 && open "http://${HOST}:${PORT}" &
 
 # Run Flask app
 python -m app.main

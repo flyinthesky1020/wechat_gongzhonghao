@@ -78,58 +78,6 @@ def login_status():
     })
 
 
-@app.route("/api/debug/credentials")
-def debug_credentials():
-    """Debug: show stored token and first 80 chars of cookie."""
-    from .auth import get_state as _gs
-    s = _gs()
-    cookie = s.get("cookie_str") or ""
-    token = s.get("token") or ""
-    return jsonify({
-        "status": s["status"],
-        "token": token,
-        "token_len": len(token),
-        "cookie_preview": cookie[:120] + "..." if len(cookie) > 120 else cookie,
-        "cookie_len": len(cookie),
-    })
-
-
-@app.route("/api/debug/raw-search")
-def debug_raw_search():
-    """Debug: make raw searchbiz call and return full response."""
-    import requests as _req
-    from .auth import get_credentials as _gc
-    import random as _r
-    cookie, token = _gc()
-    if not cookie:
-        return jsonify({"error": "not logged in"})
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Referer": "https://mp.weixin.qq.com/",
-        "Cookie": cookie,
-        "X-Requested-With": "XMLHttpRequest",
-        "Accept": "application/json, text/javascript, */*; q=0.01",
-        "Accept-Language": "zh-CN,zh;q=0.9",
-    }
-    params = {
-        "action": "search_biz",
-        "query": "人民日报",
-        "token": token,
-        "lang": "zh_CN",
-        "f": "json",
-        "ajax": "1",
-        "random": str(_r.random()),
-        "count": "5",
-        "begin": "0",
-    }
-    try:
-        resp = _req.get("https://mp.weixin.qq.com/cgi-bin/searchbiz",
-                        headers=headers, params=params, timeout=15)
-        return jsonify({"status_code": resp.status_code, "body": resp.json()})
-    except Exception as e:
-        return jsonify({"error": str(e)})
-
-
 @app.route("/api/login/cancel", methods=["POST"])
 def login_cancel():
     cancel_login()
@@ -185,11 +133,14 @@ def scrape_single():
     """Scrape a single WeChat article. Cookie is optional (from login session)."""
     data = request.get_json(force=True)
     url = data.get("url", "").strip()
+    output_format = data.get("output_format", "md").strip().lower()
 
     if not url:
         return jsonify({"success": False, "message": "请提供文章URL"}), 400
     if "mp.weixin.qq.com" not in url:
         return jsonify({"success": False, "message": "URL格式不正确，应为 mp.weixin.qq.com/s/..."}), 400
+    if output_format not in ("md", "pdf"):
+        return jsonify({"success": False, "message": "导出格式无效"}), 400
 
     # Use stored login cookie if available
     cookie, _ = get_credentials()
@@ -200,7 +151,7 @@ def scrape_single():
     try:
         article_data = scrape_single_article(url, output_dir, cookie)
         comments = []
-        if cookie and article_data.get("comment_id"):
+        if is_logged_in() and article_data.get("comment_id"):
             try:
                 comments = fetch_all_comments(article_data["comment_id"], cookie)
                 if comments:
@@ -208,12 +159,13 @@ def scrape_single():
             except Exception:
                 pass
 
-        filepath = save_article(article_data, comments, output_dir)
+        filepath = save_article(article_data, comments, output_dir, output_format=output_format)
 
         return jsonify({
             "success": True,
             "message": "文章已保存",
             "file": filepath,
+            "output_format": output_format,
             "title": article_data.get("title"),
             "author": article_data.get("author"),
             "date": article_data.get("date"),
@@ -241,6 +193,7 @@ def scrape_batch():
     fakeid = data.get("fakeid", "").strip()
     account_name = data.get("account_name", "").strip() or "未知公众号"
     time_range = data.get("time_range", "30d")
+    output_format = data.get("output_format", "md").strip().lower()
 
     if not fakeid:
         return jsonify({"success": False, "message": "请先搜索并选择公众号"}), 400
@@ -249,6 +202,8 @@ def scrape_batch():
         time_range.startswith("custom_") and time_range[7:].isdigit()
     ):
         return jsonify({"success": False, "message": "时间范围无效"}), 400
+    if output_format not in ("md", "pdf"):
+        return jsonify({"success": False, "message": "导出格式无效"}), 400
 
     cookie, token = get_credentials()  # cookie may be None (lives in Playwright context)
 
@@ -277,7 +232,7 @@ def scrape_batch():
 
     thread = threading.Thread(
         target=_run_batch_job,
-        args=(job_id, token, cookie, fakeid, account_name, time_range),
+        args=(job_id, token, cookie, fakeid, account_name, time_range, output_format),
         daemon=True,
     )
     thread.start()
@@ -293,7 +248,7 @@ def _interruptible_sleep(seconds: int, stop_check):
         time.sleep(1)
 
 
-def _retry_article(job, article_meta, article_url, output_dir, cookie, log):
+def _retry_article(job, article_meta, article_url, output_dir, cookie, output_format, log):
     """Attempt one retry of a failed article download."""
     try:
         article_data = scrape_single_article(article_url, output_dir, cookie)
@@ -307,20 +262,21 @@ def _retry_article(job, article_meta, article_url, output_dir, cookie, log):
                 article_data["comments_count"] = len(retry_comments)
         except Exception:
             pass
-        filepath = save_article(article_data, retry_comments, output_dir)
+        filepath = save_article(article_data, retry_comments, output_dir, output_format=output_format)
         job["results"].append({
             "title": article_data.get("title"),
             "date": article_data.get("date"),
             "file": filepath,
             "reads": article_data.get("reads", 0),
             "likes": article_data.get("likes", 0),
+            "output_format": output_format,
         })
         log(f"  ✓ 重试成功 | 阅读 {article_data.get('reads',0)}  点赞 {article_data.get('likes',0)}")
     except Exception as retry_e:
         log(f"  ✗ 重试仍失败，跳过: {str(retry_e)[:100]}")
 
 
-def _run_batch_job(job_id: str, token: str, cookie: str, fakeid: str, account_name: str, time_range: str):
+def _run_batch_job(job_id: str, token: str, cookie: str, fakeid: str, account_name: str, time_range: str, output_format: str):
     job = jobs[job_id]
     output_dir = os.path.join(OUTPUT_BASE, _safe_dirname(account_name))
 
@@ -411,13 +367,14 @@ def _run_batch_job(job_id: str, token: str, cookie: str, fakeid: str, account_na
                 if comments:
                     article_data["comments_count"] = len(comments)
 
-                filepath = save_article(article_data, comments, output_dir)
+                filepath = save_article(article_data, comments, output_dir, output_format=output_format)
                 job["results"].append({
                     "title": article_data.get("title"),
                     "date": article_data.get("date"),
                     "file": filepath,
                     "reads": article_data.get("reads", 0),
                     "likes": article_data.get("likes", 0),
+                    "output_format": output_format,
                 })
                 reads = article_data.get("reads", 0)
                 likes = article_data.get("likes", 0)
@@ -435,7 +392,7 @@ def _run_batch_job(job_id: str, token: str, cookie: str, fakeid: str, account_na
                 log(f"  ⚠ 触发限速，等待 {rate_limit_wait} 秒后重试...")
                 _interruptible_sleep(rate_limit_wait, stop_check)
                 rate_limit_wait = min(rate_limit_wait * 2, 600)
-                _retry_article(job, article_meta, article_url, output_dir, cookie, log)
+                _retry_article(job, article_meta, article_url, output_dir, cookie, output_format, log)
             except Exception as e:
                 # Catch IncompleteRead, RemoteDisconnected, Timeout, etc. by name
                 err_str = str(e)
@@ -448,7 +405,7 @@ def _run_batch_job(job_id: str, token: str, cookie: str, fakeid: str, account_na
                 if is_network:
                     log(f"  ⚠ 网络错误（{err_str[:60]}），等待 30 秒后重试...")
                     _interruptible_sleep(30, stop_check)
-                    _retry_article(job, article_meta, article_url, output_dir, cookie, log)
+                    _retry_article(job, article_meta, article_url, output_dir, cookie, output_format, log)
                 else:
                     log(f"  ✗ 处理失败，跳过: {err_str[:120]}")
 
