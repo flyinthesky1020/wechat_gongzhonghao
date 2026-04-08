@@ -1,6 +1,12 @@
 # 微信公众号文章导出工具
+# WeChat Official Account Article Exporter
 
-一个基于 Flask + Playwright 的本地工具，用来抓取微信公众号文章，并导出为 Markdown 或 PDF 文件。
+一个基于 Flask + Playwright 的本地工具，用来抓取微信公众号文章，并导出为 Markdown 或 PDF 文件。  
+A local tool built with Flask and Playwright for exporting WeChat Official Account articles as Markdown or PDF files.
+
+## 中文说明
+
+### 项目简介
 
 当前版本的核心思路是：
 
@@ -12,7 +18,7 @@
 
 适合想把公众号文章沉淀到本地知识库、Obsidian、Git 仓库或其他 Markdown 工作流中的场景。
 
-## 当前能力
+### 当前能力
 
 - 扫码登录微信公众平台
 - 按公众号名称搜索账号
@@ -24,7 +30,7 @@
 - 在网页界面查看任务进度、暂停、继续和取消批量任务
 - 在网页界面选择导出格式（Markdown / PDF）
 
-## 项目结构
+### 项目结构
 
 ```text
 app/
@@ -40,7 +46,7 @@ start.sh               启动本地服务
 output/                导出结果目录（已被 git 忽略）
 ```
 
-## 运行方式
+### 依赖与安装
 
 要求：
 
@@ -52,13 +58,22 @@ output/                导出结果目录（已被 git 忽略）
 - Python 包：见 [`requirements.txt`](/Users/haitao/Documents/wechat_gongzhonghao/requirements.txt)
 - Playwright Chromium 浏览器：由 `setup.sh` 自动安装
 
-初始化：
+推荐安装方式：
 
 ```bash
 ./setup.sh
 ```
 
-启动：
+如果你只想手动安装，等价步骤是：
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+playwright install chromium
+```
+
+### 启动方式
 
 ```bash
 ./start.sh
@@ -74,7 +89,7 @@ PORT=5001 ./start.sh
 
 [http://127.0.0.1:5000](http://127.0.0.1:5000)
 
-## 使用流程
+### 使用流程
 
 1. 打开首页后先扫码登录微信公众平台
 2. 搜索目标公众号并选择账号
@@ -83,7 +98,7 @@ PORT=5001 ./start.sh
 5. 选择导出格式（Markdown 或 PDF）
 6. 导出的文件会保存到 `output/` 下对应目录
 
-## 导出格式
+### 导出格式
 
 支持两种导出格式：
 
@@ -104,33 +119,7 @@ YYYY-MM-DD-文章标题.md
 YYYY-MM-DD-文章标题.pdf
 ```
 
-## 依赖说明
-
-主要依赖：
-
-- `flask`
-- `requests`
-- `beautifulsoup4`
-- `markdownify`
-- `lxml`
-- `playwright`
-
-`setup.sh` 会自动安装 Python 依赖，并执行：
-
-```bash
-playwright install chromium
-```
-
-如果你只想手动安装，等价步骤是：
-
-```bash
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-playwright install chromium
-```
-
-## 说明与限制
+### 说明与限制
 
 - 这是一个本地运行工具，不是部署到云端的服务
 - 对微信公众平台接口和页面结构有依赖，平台变动后可能需要调整
@@ -139,7 +128,7 @@ playwright install chromium
 - 需要你拥有可登录微信公众平台的账号
 - PDF 导出依赖浏览器渲染，复杂文章的视觉效果会尽量接近原文，但不承诺逐像素还原微信页面
 
-## 关于 `docs/setup-guide.md`
+### 关于 `docs/setup-guide.md`
 
 仓库里的 [docs/setup-guide.md](/Users/haitao/Documents/wechat_gongzhonghao/docs/setup-guide.md) 是项目早期基于 Charles 抓包获取 Cookie 的方案说明。
 
@@ -149,3 +138,140 @@ playwright install chromium
 - 复用浏览器上下文中的登录态发起请求
 
 因此现在更推荐直接使用扫码登录流程。
+
+---
+
+## English
+
+### Overview
+
+This project works by:
+
+- opening the WeChat Official Account platform with Playwright
+- logging in via QR code
+- calling management APIs to search accounts and fetch article lists
+- scraping article content, engagement stats, and comments
+- saving exported files under the local `output/` directory
+
+It is useful if you want to archive WeChat articles into a local knowledge base, Obsidian vault, Git repository, or any Markdown-based workflow.
+
+### Features
+
+- QR-code login for the WeChat Official Account platform
+- Search public accounts by name
+- Batch export articles by time range
+- Export a single article by URL
+- Extract title, author, date, and article body
+- Try to capture reads, likes, comment counts, and comment content
+- Save each article as a standalone Markdown or PDF file
+- View task progress in the web UI, with pause, resume, and cancel support
+- Choose export format in the UI (`Markdown` or `PDF`)
+
+### Project Structure
+
+```text
+app/
+  auth.py              Playwright session and authenticated request management
+  crawler.py           Account search, article list fetch, article and comment scraping
+  converter.py         Markdown / PDF export conversion and saving
+  main.py              Flask web server and API routes
+  templates/index.html Frontend UI
+docs/
+  setup-guide.md       Legacy Charles Proxy cookie-based setup guide
+setup.sh               Bootstraps venv, dependencies, and Playwright browser
+start.sh               Starts the local server
+output/                Export output directory (git-ignored)
+```
+
+### Requirements and Installation
+
+Requirements:
+
+- Python 3.8+
+- macOS or another environment that supports Playwright Chromium
+
+Dependencies needed before first use:
+
+- Python packages listed in [`requirements.txt`](/Users/haitao/Documents/wechat_gongzhonghao/requirements.txt)
+- Playwright Chromium browser, installed by `setup.sh`
+
+Recommended setup:
+
+```bash
+./setup.sh
+```
+
+Manual equivalent:
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+playwright install chromium
+```
+
+### Start
+
+```bash
+./start.sh
+```
+
+If port `5000` is already in use:
+
+```bash
+PORT=5001 ./start.sh
+```
+
+The app will automatically open a browser window and by default serve on:
+
+[http://127.0.0.1:5000](http://127.0.0.1:5000)
+
+### Usage
+
+1. Open the homepage and log in by scanning the QR code
+2. Search for the target public account and select it
+3. Choose a time range
+4. Start a batch export, or export a single article by URL
+5. Choose the export format (`Markdown` or `PDF`)
+6. Exported files will be saved under `output/`
+
+### Export Formats
+
+Two export formats are supported:
+
+- `Markdown`: good for knowledge bases, Obsidian, and Git-based editing workflows
+- `PDF`: rendered through the browser to preserve the article flow and image placement as much as possible
+
+Markdown export includes:
+
+- YAML frontmatter
+- title
+- article body in Markdown
+- comments section when available
+
+Typical file naming:
+
+```text
+YYYY-MM-DD-article-title.md
+YYYY-MM-DD-article-title.pdf
+```
+
+### Notes and Limitations
+
+- This is a local tool, not a cloud-hosted service
+- It depends on WeChat platform APIs and page structure, so updates on WeChat's side may require code changes
+- Comments, read counts, and like counts are best-effort and may not always be available
+- Batch scraping includes retry and rate-limit backoff logic, but WeChat limits may still be triggered
+- You need a valid WeChat Official Account platform login
+- PDF export relies on browser rendering and aims to stay visually close to the original article, but it is not guaranteed to be pixel-perfect
+
+### About `docs/setup-guide.md`
+
+[docs/setup-guide.md](/Users/haitao/Documents/wechat_gongzhonghao/docs/setup-guide.md) documents the older Charles Proxy cookie-based workflow.
+
+The current main flow has already switched to:
+
+- Playwright QR-code login
+- reusing the browser session for authenticated requests
+
+So the QR-code login flow is the recommended approach now.
