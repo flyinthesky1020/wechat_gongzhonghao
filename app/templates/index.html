@@ -6,559 +6,566 @@
   <title>微信公众号文章导出工具</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      background: #f5f5f5;
-      color: #333;
-      min-height: 100vh;
-      padding: 24px 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f5f5f5; color: #333; min-height: 100vh; padding: 24px 16px;
     }
-
     .container {
-      max-width: 800px;
-      margin: 0 auto;
-      background: #fff;
-      border-radius: 8px;
-      box-shadow: 0 2px 12px rgba(0,0,0,0.1);
-      overflow: hidden;
+      max-width: 820px; margin: 0 auto; background: #fff;
+      border-radius: 12px; box-shadow: 0 2px 16px rgba(0,0,0,0.1); overflow: hidden;
     }
 
     /* Header */
-    .header {
-      background: #1677ff;
-      color: #fff;
-      padding: 20px 28px;
-      text-align: center;
+    .header { background: #1677ff; color: #fff; padding: 20px 28px; text-align: center; }
+    .header h1 { font-size: 22px; font-weight: 600; letter-spacing: 1px; }
+
+    /* ── Login section ─────────────────────────────────────── */
+    #login-section { padding: 40px 28px; text-align: center; }
+
+    .login-title { font-size: 18px; font-weight: 600; color: #333; margin-bottom: 8px; }
+    .login-subtitle { font-size: 14px; color: #888; margin-bottom: 32px; }
+
+    /* QR code box */
+    #qr-box {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      margin: 0 auto 24px;
     }
-    .header h1 {
-      font-size: 22px;
-      font-weight: 600;
-      letter-spacing: 1px;
+    #qr-box.visible { display: flex; }
+    #qr-img {
+      width: 220px; height: 220px;
+      border: 2px solid #e8e8e8; border-radius: 12px;
+      object-fit: contain; background: #fafafa;
+    }
+    .qr-hint { font-size: 13px; color: #888; margin-top: 12px; }
+    .qr-scanning { font-size: 13px; color: #1677ff; margin-top: 8px; display: none; }
+    .qr-scanning.visible { display: block; }
+
+    /* Login status badge */
+    #login-status-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 14px; border-radius: 20px;
+      font-size: 13px; margin-bottom: 24px;
+      background: #f0f0f0; color: #888;
+    }
+    #login-status-badge.logged-in { background: #f6ffed; color: #52c41a; border: 1px solid #b7eb8f; }
+    #login-status-badge.error { background: #fff2f0; color: #ff4d4f; border: 1px solid #ffccc7; }
+    .status-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: currentColor;
     }
 
-    /* Tabs */
-    .tabs {
-      display: flex;
-      border-bottom: 2px solid #e8e8e8;
-      background: #fafafa;
+    /* Loading ring for QR area */
+    .ring-loader {
+      width: 48px; height: 48px;
+      border: 4px solid #e8e8e8; border-top-color: #1677ff;
+      border-radius: 50%; animation: spin 0.8s linear infinite;
+      margin: 60px auto;
     }
+
+    /* ── Tabs ──────────────────────────────────────────────── */
+    #main-section { display: none; }
+    #main-section.visible { display: block; }
+
+    .tabs { display: flex; border-bottom: 2px solid #e8e8e8; background: #fafafa; }
     .tab-btn {
-      flex: 1;
-      padding: 14px 0;
-      border: none;
-      background: transparent;
-      font-size: 15px;
-      cursor: pointer;
-      color: #666;
-      transition: color 0.2s, border-bottom 0.2s;
-      border-bottom: 3px solid transparent;
-      margin-bottom: -2px;
+      flex: 1; padding: 14px 0; border: none; background: transparent;
+      font-size: 15px; cursor: pointer; color: #666;
+      border-bottom: 3px solid transparent; margin-bottom: -2px; transition: color 0.2s;
     }
-    .tab-btn.active {
-      color: #1677ff;
-      border-bottom-color: #1677ff;
-      font-weight: 600;
-      background: #fff;
-    }
-    .tab-btn:hover:not(.active) {
-      color: #1677ff;
-      background: #f0f5ff;
-    }
-
-    /* Tab content */
+    .tab-btn.active { color: #1677ff; border-bottom-color: #1677ff; font-weight: 600; background: #fff; }
+    .tab-btn:hover:not(.active) { color: #1677ff; background: #f0f5ff; }
     .tab-content { display: none; padding: 24px 28px; }
     .tab-content.active { display: block; }
 
-    /* Form elements */
-    .form-group {
-      margin-bottom: 18px;
-    }
-    label {
-      display: block;
-      font-size: 14px;
-      color: #555;
-      margin-bottom: 6px;
-      font-weight: 500;
-    }
-    input[type="text"],
-    input[type="url"],
-    textarea {
-      width: 100%;
-      padding: 9px 12px;
-      border: 1px solid #d9d9d9;
-      border-radius: 6px;
-      font-size: 14px;
-      font-family: inherit;
-      color: #333;
+    /* ── Form elements ─────────────────────────────────────── */
+    .form-group { margin-bottom: 18px; }
+    label { display: block; font-size: 14px; color: #555; margin-bottom: 6px; font-weight: 500; }
+    input[type="text"], input[type="url"], textarea {
+      width: 100%; padding: 9px 12px;
+      border: 1px solid #d9d9d9; border-radius: 6px;
+      font-size: 14px; color: #333; background: #fff;
       transition: border-color 0.2s, box-shadow 0.2s;
-      background: #fff;
     }
-    input[type="text"]:focus,
-    input[type="url"]:focus,
-    textarea:focus {
-      outline: none;
-      border-color: #1677ff;
-      box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.15);
+    input:focus, textarea:focus {
+      outline: none; border-color: #1677ff;
+      box-shadow: 0 0 0 2px rgba(22,119,255,0.15);
     }
-    textarea {
-      resize: vertical;
-      min-height: 72px;
-      font-size: 13px;
-    }
+    textarea { resize: vertical; min-height: 72px; font-size: 13px; }
+    .hint { font-size: 12px; color: #999; margin-top: 5px; }
+    .input-row { display: flex; gap: 10px; align-items: flex-start; }
+    .input-row input { flex: 1; }
 
-    /* Account row (input + button) */
-    .account-row {
-      display: flex;
-      gap: 10px;
-      align-items: flex-start;
+    /* ── Account search results ────────────────────────────── */
+    #account-results {
+      display: none; margin-top: 10px;
+      border: 1px solid #e8e8e8; border-radius: 6px; overflow: hidden;
     }
-    .account-row input { flex: 1; }
+    .account-item {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 14px; cursor: pointer;
+      transition: background 0.15s; border-bottom: 1px solid #f0f0f0;
+    }
+    .account-item:last-child { border-bottom: none; }
+    .account-item:hover { background: #f0f5ff; }
+    .account-item.selected { background: #e6f4ff; border-left: 3px solid #1677ff; }
+    .account-avatar {
+      width: 40px; height: 40px; border-radius: 50%;
+      background: #f0f0f0; object-fit: cover; flex-shrink: 0;
+    }
+    .account-avatar-placeholder {
+      width: 40px; height: 40px; border-radius: 50%;
+      background: #1677ff; color: #fff; font-size: 18px;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .account-info { flex: 1; min-width: 0; }
+    .account-name { font-size: 14px; font-weight: 500; color: #333; }
+    .account-alias { font-size: 12px; color: #999; margin-top: 2px; }
+    .account-type { font-size: 11px; color: #1677ff; background: #e6f4ff; padding: 1px 6px; border-radius: 8px; flex-shrink: 0; }
 
-    .hint {
-      font-size: 12px;
-      color: #999;
-      margin-top: 5px;
+    #selected-account {
+      display: none; align-items: center; gap: 10px;
+      padding: 10px 14px; background: #f6ffed;
+      border: 1px solid #b7eb8f; border-radius: 6px; margin-top: 10px;
     }
+    #selected-account.visible { display: flex; }
+    #selected-account-name { font-size: 14px; font-weight: 500; color: #333; flex: 1; }
+    .clear-btn { font-size: 12px; color: #999; cursor: pointer; padding: 2px 6px; border-radius: 4px; }
+    .clear-btn:hover { color: #ff4d4f; background: #fff2f0; }
 
-    /* Cookie status */
-    .cookie-status-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-top: 6px;
-    }
-    #cookie-status {
-      font-size: 13px;
-      padding: 2px 8px;
-      border-radius: 10px;
-      background: #f0f0f0;
-      color: #888;
-    }
-    #cookie-status.valid {
-      background: #f6ffed;
-      color: #52c41a;
-      border: 1px solid #b7eb8f;
-    }
-    #cookie-status.invalid {
-      background: #fff2f0;
-      color: #ff4d4f;
-      border: 1px solid #ffccc7;
-    }
-
-    /* Radio group */
-    .radio-group {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-top: 6px;
-    }
+    /* ── Radio group ───────────────────────────────────────── */
+    .radio-group { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
     .radio-group label {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      cursor: pointer;
-      font-weight: normal;
-      font-size: 14px;
-      color: #333;
-      padding: 5px 12px;
-      border: 1px solid #d9d9d9;
-      border-radius: 20px;
+      display: flex; align-items: center; gap: 5px;
+      cursor: pointer; font-weight: normal; font-size: 14px; color: #333;
+      padding: 5px 12px; border: 1px solid #d9d9d9; border-radius: 20px;
       transition: border-color 0.2s, background 0.2s;
     }
     .radio-group input[type="radio"] { accent-color: #1677ff; }
-    .radio-group label:has(input:checked) {
-      border-color: #1677ff;
-      background: #f0f5ff;
-      color: #1677ff;
-    }
+    .radio-group label:has(input:checked) { border-color: #1677ff; background: #f0f5ff; color: #1677ff; }
 
-    /* Buttons */
+    /* ── Buttons ───────────────────────────────────────────── */
     .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 9px 22px;
-      border: none;
-      border-radius: 6px;
-      font-size: 14px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: background 0.2s, opacity 0.2s;
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 9px 22px; border: none; border-radius: 6px;
+      font-size: 14px; font-weight: 500; cursor: pointer; transition: background 0.2s, opacity 0.2s;
     }
-    .btn-primary {
-      background: #1677ff;
-      color: #fff;
-    }
+    .btn-primary { background: #1677ff; color: #fff; }
     .btn-primary:hover { background: #0958d9; }
     .btn-primary:disabled { opacity: 0.65; cursor: not-allowed; }
-
-    .btn-secondary {
-      background: #fff;
-      color: #1677ff;
-      border: 1px solid #1677ff;
-    }
+    .btn-secondary { background: #fff; color: #1677ff; border: 1px solid #1677ff; }
     .btn-secondary:hover { background: #f0f5ff; }
     .btn-secondary:disabled { opacity: 0.65; cursor: not-allowed; }
-
-    .btn-sm {
-      padding: 8px 14px;
-      font-size: 13px;
-      white-space: nowrap;
-    }
-
-    .btn-actions {
-      margin-top: 4px;
-    }
+    .btn-danger { background: #fff; color: #ff4d4f; border: 1px solid #ffccc7; }
+    .btn-danger:hover { background: #fff2f0; }
+    .btn-lg { padding: 12px 32px; font-size: 16px; }
+    .btn-sm { padding: 8px 14px; font-size: 13px; white-space: nowrap; }
+    .btn-actions { margin-top: 4px; display: flex; gap: 10px; align-items: center; }
 
     /* Spinner */
     .spinner {
-      width: 14px;
-      height: 14px;
-      border: 2px solid rgba(255,255,255,0.4);
-      border-top-color: #fff;
-      border-radius: 50%;
-      animation: spin 0.7s linear infinite;
-      display: none;
+      width: 14px; height: 14px;
+      border: 2px solid rgba(255,255,255,0.4); border-top-color: #fff;
+      border-radius: 50%; animation: spin 0.7s linear infinite; display: none;
     }
-    .spinner.secondary {
-      border-color: rgba(22,119,255,0.3);
-      border-top-color: #1677ff;
-    }
+    .spinner.secondary { border-color: rgba(22,119,255,0.3); border-top-color: #1677ff; }
     @keyframes spin { to { transform: rotate(360deg); } }
 
-    /* Progress section */
-    #progress-section {
-      display: none;
-      padding: 20px 28px;
-      border-top: 1px solid #f0f0f0;
-    }
+    /* ── Progress ──────────────────────────────────────────── */
+    #progress-section { display: none; padding: 20px 28px; border-top: 1px solid #f0f0f0; }
     #progress-section.visible { display: block; }
-
-    .progress-label {
-      font-size: 13px;
-      color: #555;
-      margin-bottom: 8px;
-      display: flex;
-      justify-content: space-between;
-    }
-    .progress-track {
-      width: 100%;
-      height: 10px;
-      background: #f0f0f0;
-      border-radius: 5px;
-      overflow: hidden;
-      margin-bottom: 12px;
-    }
-    #progress-bar {
-      height: 100%;
-      width: 0%;
-      background: #52c41a;
-      border-radius: 5px;
-      transition: width 0.4s ease;
-    }
-
+    .progress-label { font-size: 13px; color: #555; margin-bottom: 8px; display: flex; justify-content: space-between; }
+    .progress-track { width: 100%; height: 10px; background: #f0f0f0; border-radius: 5px; overflow: hidden; margin-bottom: 12px; }
+    #progress-bar { height: 100%; width: 0%; background: #52c41a; border-radius: 5px; transition: width 0.4s ease; }
     #log-area {
-      width: 100%;
-      height: 200px;
-      background: #1e1e1e;
-      color: #d4d4d4;
-      font-family: "SF Mono", "Fira Code", Consolas, "Liberation Mono", Menlo, monospace;
-      font-size: 12px;
-      padding: 12px;
-      border-radius: 6px;
-      overflow-y: auto;
-      white-space: pre-wrap;
-      word-break: break-all;
-      border: none;
-      resize: vertical;
+      width: 100%; height: 200px;
+      background: #1e1e1e; color: #d4d4d4;
+      font-family: "SF Mono", Consolas, Menlo, monospace;
+      font-size: 12px; padding: 12px; border-radius: 6px;
+      overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+      border: none; resize: vertical;
     }
 
-    /* Results section */
-    #results-section {
-      display: none;
-      padding: 20px 28px;
-      border-top: 1px solid #f0f0f0;
-    }
+    /* ── Results ───────────────────────────────────────────── */
+    #results-section { display: none; padding: 20px 28px; border-top: 1px solid #f0f0f0; }
     #results-section.visible { display: block; }
-
-    .results-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 14px;
-    }
-    .results-header h3 {
-      font-size: 15px;
-      color: #333;
-    }
-
-    .results-table-wrap {
-      overflow-x: auto;
-      border-radius: 6px;
-      border: 1px solid #e8e8e8;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13px;
-    }
-    th {
-      background: #fafafa;
-      padding: 10px 14px;
-      text-align: left;
-      font-weight: 600;
-      color: #555;
-      border-bottom: 1px solid #e8e8e8;
-      white-space: nowrap;
-    }
-    td {
-      padding: 9px 14px;
-      border-bottom: 1px solid #f0f0f0;
-      color: #444;
-      vertical-align: middle;
-    }
+    .results-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .results-header h3 { font-size: 15px; color: #333; }
+    .results-table-wrap { overflow-x: auto; border-radius: 6px; border: 1px solid #e8e8e8; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { background: #fafafa; padding: 10px 14px; text-align: left; font-weight: 600; color: #555; border-bottom: 1px solid #e8e8e8; white-space: nowrap; }
+    td { padding: 9px 14px; border-bottom: 1px solid #f0f0f0; color: #444; vertical-align: middle; }
     tr:last-child td { border-bottom: none; }
     tr:nth-child(even) td { background: #fafafa; }
     tr:hover td { background: #f0f5ff; }
-
-    td.title-cell {
-      max-width: 260px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    td a { color: #1677ff; text-decoration: none; }
-    td a:hover { text-decoration: underline; }
-
-    .divider {
-      border: none;
-      border-top: 1px solid #f0f0f0;
-    }
+    td.title-cell { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .divider { border: none; border-top: 1px solid #f0f0f0; }
   </style>
 </head>
 <body>
 <div class="container">
 
   <!-- Header -->
-  <div class="header">
-    <h1>微信公众号文章导出工具</h1>
-  </div>
+  <div class="header"><h1>微信公众号文章导出工具</h1></div>
 
-  <!-- Tabs -->
-  <div class="tabs">
-    <button class="tab-btn active" id="tab-btn-single" onclick="switchTab('single')">单篇文章</button>
-    <button class="tab-btn" id="tab-btn-batch" onclick="switchTab('batch')">批量导出</button>
-  </div>
+  <!-- ── Login section ─────────────────────────────────────────────────── -->
+  <div id="login-section">
+    <div class="login-title">扫码登录微信公众平台</div>
+    <div class="login-subtitle">需要使用一个微信订阅号或服务号账号（免费注册），扫码后全程自动完成</div>
 
-  <!-- Tab: Single -->
-  <div class="tab-content active" id="tab-single">
-    <div class="form-group">
-      <label for="single-url">文章链接</label>
-      <input type="url" id="single-url" placeholder="https://mp.weixin.qq.com/s/...">
+    <div id="login-status-badge">
+      <span class="status-dot"></span>
+      <span id="login-status-text">未登录</span>
     </div>
-    <div class="form-group">
-      <label for="single-cookie">Cookie（可选，用于获取阅读数等数据）</label>
-      <textarea id="single-cookie" placeholder="粘贴微信网页版 Cookie，可留空"></textarea>
+
+    <!-- QR code display -->
+    <div id="qr-box">
+      <div id="qr-loader" class="ring-loader"></div>
+      <img id="qr-img" style="display:none" alt="微信登录二维码">
+      <div class="qr-hint">用手机微信扫描上方二维码</div>
+      <div class="qr-scanning" id="qr-scanning-hint">✓ 已扫描，请在手机上确认登录…</div>
     </div>
-    <div class="btn-actions">
-      <button class="btn btn-primary" id="start-single-btn" onclick="startSingleScrape()">
-        <span class="spinner" id="single-spinner"></span>
-        开始导出
+
+    <div class="btn-actions" style="justify-content:center">
+      <button class="btn btn-primary btn-lg" id="login-btn" onclick="startLogin()">
+        <span class="spinner" id="login-spinner"></span>
+        <span id="login-btn-text">扫码登录</span>
       </button>
+      <button class="btn btn-danger btn-sm" id="cancel-login-btn" style="display:none" onclick="cancelLogin()">取消</button>
+      <button class="btn btn-danger btn-sm" id="logout-btn" style="display:none" onclick="doLogout()">退出登录</button>
     </div>
   </div>
 
-  <!-- Tab: Batch -->
-  <div class="tab-content" id="tab-batch">
-    <div class="form-group">
-      <label for="batch-cookie">Cookie（必填）</label>
-      <textarea id="batch-cookie" placeholder="粘贴微信网页版 Cookie（用于抓取文章列表）"></textarea>
+  <!-- ── Main app (shown after login) ──────────────────────────────────── -->
+  <div id="main-section">
+
+    <!-- Tabs -->
+    <div class="tabs">
+      <button class="tab-btn active" id="tab-btn-single" onclick="switchTab('single')">单篇文章</button>
+      <button class="tab-btn" id="tab-btn-batch" onclick="switchTab('batch')">批量导出</button>
     </div>
 
-    <div class="form-group">
-      <label>公众号（粘贴任意一篇该公众号的文章链接）</label>
-      <div class="account-row">
-        <input type="text" id="account-input" placeholder="https://mp.weixin.qq.com/s/...（自动提取公众号 ID）">
-        <button class="btn btn-secondary btn-sm" id="validate-cookie-btn" onclick="validateCookie()">
-          <span class="spinner secondary" id="validate-spinner"></span>
-          验证 Cookie
+    <!-- Tab: Single -->
+    <div class="tab-content active" id="tab-single">
+      <div class="form-group">
+        <label for="single-url">文章链接</label>
+        <input type="url" id="single-url" placeholder="https://mp.weixin.qq.com/s/...">
+      </div>
+      <div class="btn-actions">
+        <button class="btn btn-primary" id="start-single-btn" onclick="startSingleScrape()">
+          <span class="spinner" id="single-spinner"></span>
+          开始导出
         </button>
       </div>
-      <div class="cookie-status-row">
-        <span id="cookie-status">未验证</span>
-      </div>
-      <p class="hint">粘贴公众号任意文章链接，自动提取 __biz（公众号唯一 ID）</p>
     </div>
 
-    <div class="form-group">
-      <label>时间范围</label>
-      <div class="radio-group">
-        <label><input type="radio" name="time-range" value="7d" checked> 7 天</label>
-        <label><input type="radio" name="time-range" value="30d"> 30 天</label>
-        <label><input type="radio" name="time-range" value="180d"> 180 天</label>
-        <label><input type="radio" name="time-range" value="365d"> 1 年</label>
-        <label><input type="radio" name="time-range" value="all"> 全部</label>
+    <!-- Tab: Batch -->
+    <div class="tab-content" id="tab-batch">
+      <div class="form-group">
+        <label>搜索公众号</label>
+        <div class="input-row">
+          <input type="text" id="account-query"
+            placeholder="输入公众号名称，例如：人民日报"
+            onkeydown="if(event.key==='Enter') searchAccount()">
+          <button class="btn btn-secondary btn-sm" id="search-btn" onclick="searchAccount()">
+            <span class="spinner secondary" id="search-spinner"></span>
+            搜索
+          </button>
+        </div>
+        <p class="hint">从下方搜索结果中选择目标公众号</p>
+
+        <!-- Search results -->
+        <div id="account-results"></div>
+
+        <!-- Selected account badge -->
+        <div id="selected-account">
+          <div class="account-avatar-placeholder" id="selected-avatar">公</div>
+          <span id="selected-account-name">未选择</span>
+          <span class="clear-btn" onclick="clearSelectedAccount()">✕ 取消选择</span>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>时间范围</label>
+        <div class="radio-group">
+          <label><input type="radio" name="time-range" value="7d" checked onchange="toggleCustomDays()"> 7 天</label>
+          <label><input type="radio" name="time-range" value="30d" onchange="toggleCustomDays()"> 30 天</label>
+          <label><input type="radio" name="time-range" value="180d" onchange="toggleCustomDays()"> 180 天</label>
+          <label><input type="radio" name="time-range" value="365d" onchange="toggleCustomDays()"> 1 年</label>
+          <label><input type="radio" name="time-range" value="all" onchange="toggleCustomDays()"> 全部历史</label>
+          <label><input type="radio" name="time-range" value="custom" onchange="toggleCustomDays()"> 自定义天数</label>
+        </div>
+        <div id="custom-days-box" style="display:none; margin-top:10px; align-items:center; gap:8px;">
+          <input type="number" id="custom-days-input" min="1" max="3650" value="60"
+            style="width:80px; padding:4px 8px; border:1px solid #d9d9d9; border-radius:6px; font-size:14px;">
+          <span style="font-size:14px; color:#555;">天内的文章</span>
+        </div>
+      </div>
+
+      <div class="btn-actions">
+        <button class="btn btn-primary" id="start-batch-btn" onclick="startBatchScrape()">
+          <span class="spinner" id="batch-spinner"></span>
+          开始批量导出
+        </button>
       </div>
     </div>
 
-    <div class="btn-actions">
-      <button class="btn btn-primary" id="start-batch-btn" onclick="startBatchScrape()">
-        <span class="spinner" id="batch-spinner"></span>
-        开始批量导出
-      </button>
-    </div>
-  </div>
+  </div><!-- /main-section -->
 
   <hr class="divider">
 
-  <!-- Progress Section -->
+  <!-- Progress -->
   <div id="progress-section">
     <div class="progress-label">
       <span id="progress-message">准备中…</span>
       <span id="progress-percent">0%</span>
     </div>
-    <div class="progress-track">
-      <div id="progress-bar"></div>
+    <div class="progress-track"><div id="progress-bar"></div></div>
+    <div id="job-controls" style="display:none; gap:10px; margin-bottom:10px; display:none;">
+      <button id="pause-btn" class="btn btn-secondary btn-sm" onclick="togglePause()">⏸ 暂停</button>
+      <button id="cancel-btn" class="btn btn-sm" style="background:#ff4d4f;color:#fff;border:none;" onclick="cancelJob()">✕ 取消任务</button>
     </div>
     <textarea id="log-area" readonly></textarea>
   </div>
 
-  <!-- Results Section -->
+  <!-- Results -->
   <div id="results-section">
     <div class="results-header">
       <h3>导出结果</h3>
-      <button class="btn btn-secondary btn-sm" id="open-folder-btn" onclick="openFolder()">
-        打开输出文件夹
-      </button>
+      <button class="btn btn-secondary btn-sm" onclick="openFolder()">打开输出文件夹</button>
     </div>
     <div class="results-table-wrap">
       <table>
-        <thead>
-          <tr>
-            <th>标题</th>
-            <th>日期</th>
-            <th>阅读</th>
-            <th>在看</th>
-            <th>文件</th>
-          </tr>
-        </thead>
-        <tbody id="results-body">
-          <!-- rows injected by JS -->
-        </tbody>
+        <thead><tr><th>标题</th><th>日期</th><th>阅读</th><th>在看</th><th>文件</th></tr></thead>
+        <tbody id="results-body"></tbody>
       </table>
     </div>
   </div>
 
-</div>
+</div><!-- /container -->
 
 <script>
+  // ── State ─────────────────────────────────────────────────────────────────
+  let selectedFakeid = '';
+  let selectedAccountName = '';
+  let loginPollTimer = null;
+
+  // ── Init ──────────────────────────────────────────────────────────────────
+  window.addEventListener('DOMContentLoaded', function() {
+    checkLoginStatus();
+  });
+
   // ── Tab switching ─────────────────────────────────────────────────────────
-  function switchTab(tabName) {
+  function switchTab(name) {
     document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
     document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
-    document.getElementById('tab-' + tabName).classList.add('active');
-    document.getElementById('tab-btn-' + tabName).classList.add('active');
+    document.getElementById('tab-' + name).classList.add('active');
+    document.getElementById('tab-btn-' + name).classList.add('active');
   }
 
-  // ── Helpers ───────────────────────────────────────────────────────────────
-  function extractBiz(input) {
-    const match = input.match(/__biz=([^&\s]+)/);
-    return match ? decodeURIComponent(match[1]) : null;
+  // ── Login ─────────────────────────────────────────────────────────────────
+  async function checkLoginStatus() {
+    try {
+      const res = await fetch('/api/login/status');
+      const data = await res.json();
+      applyLoginState(data);
+    } catch (e) { /* server not ready yet */ }
   }
 
-  function showProgressSection() {
-    document.getElementById('progress-section').classList.add('visible');
-  }
+  function applyLoginState(data) {
+    const badge = document.getElementById('login-status-badge');
+    const text  = document.getElementById('login-status-text');
 
-  function updateProgress(percent, message) {
-    const pct = Math.max(0, Math.min(100, percent));
-    document.getElementById('progress-bar').style.width = pct + '%';
-    document.getElementById('progress-percent').textContent = pct + '%';
-    if (message) {
-      document.getElementById('progress-message').textContent = message;
-      appendLog(message);
+    if (data.logged_in) {
+      // Show main app
+      document.getElementById('main-section').classList.add('visible');
+      badge.className = 'logged-in';
+      text.textContent = '已登录 ✓';
+      document.getElementById('login-btn').style.display = 'none';
+      document.getElementById('cancel-login-btn').style.display = 'none';
+      document.getElementById('logout-btn').style.display = 'inline-flex';
+      document.getElementById('qr-box').classList.remove('visible');
+      stopLoginPoll();
+
+    } else if (data.status === 'error') {
+      badge.className = 'error';
+      text.textContent = '登录失败：' + (data.error || '未知错误');
+      document.getElementById('login-btn').style.display = 'inline-flex';
+      document.getElementById('login-btn').disabled = false;
+      document.getElementById('login-spinner').style.display = 'none';
+      document.getElementById('login-btn-text').textContent = '重新登录';
+      document.getElementById('cancel-login-btn').style.display = 'none';
+      stopLoginPoll();
+
+    } else if (data.status === 'waiting_scan' || data.status === 'starting') {
+      badge.className = '';
+      text.textContent = data.status === 'starting' ? '正在启动浏览器…' : '等待扫码…';
+      document.getElementById('qr-box').classList.add('visible');
+      document.getElementById('cancel-login-btn').style.display = 'inline-flex';
+      document.getElementById('login-btn').style.display = 'none';
+
+      // Show QR image if available
+      if (data.qr_b64) {
+        const img = document.getElementById('qr-img');
+        img.src = 'data:image/png;base64,' + data.qr_b64;
+        img.style.display = 'block';
+        document.getElementById('qr-loader').style.display = 'none';
+      }
     }
   }
 
-  function appendLog(message) {
-    const area = document.getElementById('log-area');
-    const timestamp = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-    area.value += '[' + timestamp + '] ' + message + '\n';
-    area.scrollTop = area.scrollHeight;
-  }
-
-  function disableButtons() {
-    document.getElementById('start-single-btn').disabled = true;
-    document.getElementById('start-batch-btn').disabled = true;
-    document.getElementById('validate-cookie-btn').disabled = true;
-  }
-
-  function enableButtons() {
-    document.getElementById('start-single-btn').disabled = false;
-    document.getElementById('start-batch-btn').disabled = false;
-    document.getElementById('validate-cookie-btn').disabled = false;
-    document.getElementById('single-spinner').style.display = 'none';
-    document.getElementById('batch-spinner').style.display = 'none';
-    document.getElementById('validate-spinner').style.display = 'none';
-  }
-
-  function showSpinner(id) {
-    document.getElementById(id).style.display = 'inline-block';
-  }
-
-  // ── Cookie validation ─────────────────────────────────────────────────────
-  async function validateCookie() {
-    const cookie = document.getElementById('batch-cookie').value.trim();
-    const accountInput = document.getElementById('account-input').value.trim();
-    const statusEl = document.getElementById('cookie-status');
-
-    if (!cookie) {
-      alert('请先填写 Cookie');
-      return;
-    }
-
-    const biz = extractBiz(accountInput) || accountInput;
-
-    statusEl.className = '';
-    statusEl.textContent = '验证中…';
-    disableButtons();
-    showSpinner('validate-spinner');
+  async function startLogin() {
+    document.getElementById('login-btn').disabled = true;
+    document.getElementById('login-spinner').style.display = 'inline-block';
+    document.getElementById('login-btn-text').textContent = '启动中…';
+    document.getElementById('qr-box').classList.add('visible');
+    document.getElementById('qr-loader').style.display = 'block';
+    document.getElementById('qr-img').style.display = 'none';
 
     try {
-      const res = await fetch('/api/validate-cookie', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cookie: cookie, biz: biz })
-      });
-      const data = await res.json();
-      if (data.valid) {
-        statusEl.className = 'valid';
-        statusEl.textContent = '✓ Cookie 有效' + (data.account_name ? '：' + data.account_name : '');
-      } else {
-        statusEl.className = 'invalid';
-        statusEl.textContent = '✗ Cookie 无效或已过期';
-      }
-    } catch (err) {
-      statusEl.className = 'invalid';
-      statusEl.textContent = '✗ 验证请求失败：' + err.message;
-    } finally {
-      enableButtons();
+      await fetch('/api/login/start', { method: 'POST' });
+      startLoginPoll();
+    } catch (e) {
+      alert('启动失败：' + e.message);
+      document.getElementById('login-btn').disabled = false;
+      document.getElementById('login-spinner').style.display = 'none';
+      document.getElementById('login-btn-text').textContent = '扫码登录';
     }
   }
 
-  // ── Single article scrape ─────────────────────────────────────────────────
-  async function startSingleScrape() {
-    const url = document.getElementById('single-url').value.trim();
-    const cookie = document.getElementById('single-cookie').value.trim();
+  function startLoginPoll() {
+    if (loginPollTimer) clearInterval(loginPollTimer);
+    loginPollTimer = setInterval(async function() {
+      try {
+        const res = await fetch('/api/login/status');
+        const data = await res.json();
+        applyLoginState(data);
+      } catch (e) { /* ignore */ }
+    }, 2000);
+  }
 
-    if (!url) {
-      alert('请输入文章链接');
+  function stopLoginPoll() {
+    if (loginPollTimer) { clearInterval(loginPollTimer); loginPollTimer = null; }
+  }
+
+  async function cancelLogin() {
+    stopLoginPoll();
+    await fetch('/api/login/cancel', { method: 'POST' });
+    document.getElementById('qr-box').classList.remove('visible');
+    document.getElementById('login-btn').disabled = false;
+    document.getElementById('login-spinner').style.display = 'none';
+    document.getElementById('login-btn-text').textContent = '扫码登录';
+    document.getElementById('cancel-login-btn').style.display = 'none';
+    document.getElementById('login-btn').style.display = 'inline-flex';
+    document.getElementById('login-status-badge').className = '';
+    document.getElementById('login-status-text').textContent = '未登录';
+  }
+
+  async function doLogout() {
+    if (!confirm('确定要退出登录吗？')) return;
+    stopLoginPoll();
+    await fetch('/api/login/logout', { method: 'POST' });
+    document.getElementById('main-section').classList.remove('visible');
+    document.getElementById('login-btn').style.display = 'inline-flex';
+    document.getElementById('logout-btn').style.display = 'none';
+    document.getElementById('login-btn-text').textContent = '扫码登录';
+    document.getElementById('login-status-badge').className = '';
+    document.getElementById('login-status-text').textContent = '未登录';
+  }
+
+  // ── Account search ────────────────────────────────────────────────────────
+  async function searchAccount() {
+    const query = document.getElementById('account-query').value.trim();
+    if (!query) { alert('请输入公众号名称'); return; }
+
+    document.getElementById('search-btn').disabled = true;
+    document.getElementById('search-spinner').style.display = 'inline-block';
+    document.getElementById('account-results').style.display = 'none';
+    document.getElementById('selected-account').classList.remove('visible');
+    selectedFakeid = ''; selectedAccountName = '';
+
+    try {
+      const res = await fetch('/api/search-account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query })
+      });
+      const data = await res.json();
+
+      if (res.status === 401) { alert('登录已过期，请重新扫码登录'); location.reload(); return; }
+      if (!data.success) { alert('搜索失败：' + data.message); return; }
+
+      renderAccountResults(data.accounts);
+    } catch (e) {
+      alert('搜索请求失败：' + e.message);
+    } finally {
+      document.getElementById('search-btn').disabled = false;
+      document.getElementById('search-spinner').style.display = 'none';
+    }
+  }
+
+  function renderAccountResults(accounts) {
+    const container = document.getElementById('account-results');
+    container.innerHTML = '';
+
+    if (!accounts || !accounts.length) {
+      container.innerHTML = '<div style="padding:14px;color:#999;font-size:13px;text-align:center">未找到匹配的公众号</div>';
+      container.style.display = 'block';
       return;
     }
 
-    disableButtons();
-    showSpinner('single-spinner');
+    const typeMap = { 0: '订阅号', 1: '订阅号', 2: '服务号' };
+    accounts.forEach(function(acc) {
+      const item = document.createElement('div');
+      item.className = 'account-item';
+
+      const firstChar = acc.nickname ? acc.nickname[0] : '公';
+      const alias = acc.alias ? `<div class="account-alias">@${esc(acc.alias)}</div>` : '';
+      const type = typeMap[acc.service_type] || '公众号';
+
+      item.innerHTML = `
+        <div class="account-avatar-placeholder">${esc(firstChar)}</div>
+        <div class="account-info">
+          <div class="account-name">${esc(acc.nickname)}</div>
+          ${alias}
+        </div>
+        <span class="account-type">${type}</span>
+      `;
+      item.addEventListener('click', () => selectAccount(acc.fakeid, acc.nickname));
+      container.appendChild(item);
+    });
+    container.style.display = 'block';
+  }
+
+  function selectAccount(fakeid, nickname) {
+    selectedFakeid = fakeid;
+    selectedAccountName = nickname;
+    document.querySelectorAll('.account-item').forEach(el => el.classList.remove('selected'));
+    const el = document.querySelector(`.account-item[data-fakeid="${fakeid}"]`);
+    if (el) el.classList.add('selected');
+    const firstChar = nickname ? nickname[0] : '公';
+    document.getElementById('selected-avatar').textContent = firstChar;
+    document.getElementById('selected-account-name').textContent = '已选择：' + nickname;
+    document.getElementById('selected-account').classList.add('visible');
+    setTimeout(() => { document.getElementById('account-results').style.display = 'none'; }, 300);
+  }
+
+  function clearSelectedAccount() {
+    selectedFakeid = ''; selectedAccountName = '';
+    document.getElementById('selected-account').classList.remove('visible');
+  }
+
+  function esc(str) {
+    return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // ── Single scrape ─────────────────────────────────────────────────────────
+  async function startSingleScrape() {
+    const url = document.getElementById('single-url').value.trim();
+    if (!url) { alert('请输入文章链接'); return; }
+
+    document.getElementById('start-single-btn').disabled = true;
+    document.getElementById('single-spinner').style.display = 'inline-block';
     showProgressSection();
     document.getElementById('log-area').value = '';
     document.getElementById('results-section').classList.remove('visible');
@@ -568,49 +575,46 @@
       const res = await fetch('/api/scrape/single', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: url, cookie: cookie })
+        body: JSON.stringify({ url })
       });
       const data = await res.json();
 
+      if (res.status === 401) { updateProgress(0, '✗ 登录已过期，请重新扫码登录'); return; }
+
       if (res.ok && data.success) {
         updateProgress(100, '✓ 导出完成！');
-        if (data.results && data.results.length > 0) {
-          showResults(data.results);
-        } else if (data.result) {
-          showResults([data.result]);
-        }
+        showResults([{ title: data.title, date: data.date, file: data.file, reads: data.reads, likes: data.likes }]);
       } else {
-        updateProgress(0, '✗ 导出失败：' + (data.message || data.error || '未知错误'));
+        updateProgress(0, '✗ 导出失败：' + (data.message || '未知错误'));
       }
-    } catch (err) {
-      appendLog('✗ 请求失败：' + err.message);
+    } catch (e) {
+      appendLog('✗ 请求失败：' + e.message);
     } finally {
-      enableButtons();
+      document.getElementById('start-single-btn').disabled = false;
+      document.getElementById('single-spinner').style.display = 'none';
     }
+  }
+
+  function toggleCustomDays() {
+    const isCustom = document.querySelector('input[name="time-range"]:checked').value === 'custom';
+    const box = document.getElementById('custom-days-box');
+    box.style.display = isCustom ? 'flex' : 'none';
+    if (isCustom) document.getElementById('custom-days-input').focus();
   }
 
   // ── Batch scrape ──────────────────────────────────────────────────────────
   async function startBatchScrape() {
-    const cookie = document.getElementById('batch-cookie').value.trim();
-    const accountInput = document.getElementById('account-input').value.trim();
-    const timeRange = document.querySelector('input[name="time-range"]:checked').value;
-
-    if (!cookie) {
-      alert('请输入 Cookie');
-      return;
+    if (!selectedFakeid) { alert('请先搜索并选择一个公众号'); return; }
+    const checked = document.querySelector('input[name="time-range"]:checked').value;
+    let timeRange = checked;
+    if (checked === 'custom') {
+      const days = parseInt(document.getElementById('custom-days-input').value, 10);
+      if (!days || days < 1) { alert('请输入有效的天数（最少 1 天）'); return; }
+      timeRange = 'custom_' + days;
     }
 
-    const biz = extractBiz(accountInput);
-    if (!biz) {
-      alert('请粘贴公众号的任意一篇文章链接（用于提取公众号ID）\n链接格式：https://mp.weixin.qq.com/s/...');
-      return;
-    }
-
-    // Use the raw URL as account name hint, backend may override
-    const accountName = accountInput;
-
-    disableButtons();
-    showSpinner('batch-spinner');
+    document.getElementById('start-batch-btn').disabled = true;
+    document.getElementById('batch-spinner').style.display = 'inline-block';
     showProgressSection();
     document.getElementById('log-area').value = '';
     document.getElementById('results-section').classList.remove('visible');
@@ -620,148 +624,183 @@
       const res = await fetch('/api/scrape/batch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cookie: cookie, biz: biz, account_name: accountName, time_range: timeRange })
+        body: JSON.stringify({ fakeid: selectedFakeid, account_name: selectedAccountName, time_range: timeRange })
       });
       const data = await res.json();
 
+      if (res.status === 401) { updateProgress(0, '✗ 登录已过期，请重新扫码登录'); enableButtons(); return; }
       if (res.ok && data.job_id) {
-        appendLog('任务已创建，Job ID: ' + data.job_id);
+        appendLog('任务已创建，开始实时监听进度...');
         listenProgress(data.job_id);
       } else {
-        updateProgress(0, '✗ 提交失败：' + (data.message || data.error || '未知错误'));
+        updateProgress(0, '✗ 提交失败：' + (data.message || '未知错误'));
         enableButtons();
       }
-    } catch (err) {
-      appendLog('✗ 请求失败：' + err.message);
+    } catch (e) {
+      appendLog('✗ 请求失败：' + e.message);
       enableButtons();
     }
   }
 
-  // ── SSE progress listener ─────────────────────────────────────────────────
-  function listenProgress(jobId) {
-    const evtSource = new EventSource('/api/progress/' + jobId);
+  // ── SSE progress ──────────────────────────────────────────────────────────
+  let _currentJobId = null;
 
-    evtSource.onmessage = function(e) {
+  function listenProgress(jobId) {
+    _currentJobId = jobId;
+    // show control buttons
+    const ctrl = document.getElementById('job-controls');
+    ctrl.style.display = 'flex';
+    document.getElementById('pause-btn').textContent = '⏸ 暂停';
+    document.getElementById('pause-btn').disabled = false;
+    document.getElementById('cancel-btn').disabled = false;
+
+    const es = new EventSource('/api/progress/' + jobId);
+
+    es.onmessage = function(e) {
       try {
-        const data = JSON.parse(e.data);
-        updateProgress(data.percent !== undefined ? data.percent : 0, data.message || '');
-      } catch (_) {
-        appendLog(e.data);
-      }
+        const d = JSON.parse(e.data);
+        if (d.type === 'heartbeat') {
+          // just update pause state visual, no log
+          _updatePauseVisual(d.paused);
+          if (d.percent != null) {
+            document.getElementById('progress-bar').style.width = Math.min(100, d.percent) + '%';
+            document.getElementById('progress-percent').textContent = Math.min(100, d.percent) + '%';
+          }
+          return;
+        }
+        if (d.message) {
+          updateProgress(d.percent != null ? d.percent : 0, d.message);
+          _updatePauseVisual(d.paused);
+        }
+      } catch (_) { appendLog(e.data); }
     };
 
-    evtSource.addEventListener('done', function(e) {
-      evtSource.close();
+    es.addEventListener('done', function(e) {
+      es.close();
+      _currentJobId = null;
+      document.getElementById('job-controls').style.display = 'none';
       try {
-        const data = JSON.parse(e.data);
-        updateProgress(100, '✓ 完成！共导出 ' + (data.results ? data.results.length : 0) + ' 篇文章');
-        if (data.results && data.results.length > 0) {
-          showResults(data.results);
-        }
-      } catch (_) {
-        appendLog('任务完成');
-      }
+        const d = JSON.parse(e.data);
+        updateProgress(100, '✓ 完成！共导出 ' + (d.results ? d.results.length : 0) + ' 篇文章');
+        if (d.results && d.results.length) showResults(d.results);
+      } catch (_) { appendLog('任务完成'); }
       enableButtons();
     });
 
-    evtSource.addEventListener('error', function(e) {
-      evtSource.close();
-      if (e.data) {
-        try {
-          const data = JSON.parse(e.data);
-          appendLog('✗ 错误：' + (data.message || '未知错误'));
-        } catch (_) {
-          appendLog('✗ 发生错误');
-        }
-      } else {
-        appendLog('✗ 连接中断');
-      }
+    es.addEventListener('error', function(e) {
+      es.close();
+      _currentJobId = null;
+      document.getElementById('job-controls').style.display = 'none';
+      try { appendLog('✗ ' + JSON.parse(e.data).message); } catch (_) { appendLog('✗ 发生错误'); }
       enableButtons();
     });
 
-    // Native onerror (connection-level errors, no data)
-    evtSource.onerror = function() {
-      if (evtSource.readyState === EventSource.CLOSED) {
-        // already closed by done/error handler — ignore
-        return;
-      }
-      evtSource.close();
-      appendLog('✗ SSE 连接异常，请检查后端服务');
-      enableButtons();
+    es.onerror = function() {
+      if (es.readyState === EventSource.CLOSED) return;
+      es.close();
+      _currentJobId = null;
+      document.getElementById('job-controls').style.display = 'none';
+      appendLog('✗ 连接中断'); enableButtons();
     };
   }
 
-  // ── Show results table ────────────────────────────────────────────────────
+  function _updatePauseVisual(paused) {
+    const btn = document.getElementById('pause-btn');
+    const bar = document.getElementById('progress-bar');
+    if (paused) {
+      btn.textContent = '▶ 继续';
+      bar.style.background = '#faad14';
+    } else {
+      btn.textContent = '⏸ 暂停';
+      bar.style.background = '#52c41a';
+    }
+  }
+
+  async function togglePause() {
+    if (!_currentJobId) return;
+    const btn = document.getElementById('pause-btn');
+    btn.disabled = true;
+    try {
+      const res = await fetch('/api/scrape/pause/' + _currentJobId, { method: 'POST' });
+      const d = await res.json();
+      appendLog(d.message || (d.paused ? '已暂停' : '已继续'));
+    } catch (e) { appendLog('操作失败: ' + e); }
+    btn.disabled = false;
+  }
+
+  async function cancelJob() {
+    if (!_currentJobId) return;
+    if (!confirm('确认取消当前任务？已下载的文章不会丢失。')) return;
+    const btn = document.getElementById('cancel-btn');
+    btn.disabled = true;
+    try {
+      const res = await fetch('/api/scrape/cancel/' + _currentJobId, { method: 'POST' });
+      const d = await res.json();
+      appendLog(d.message || '取消请求已发送');
+    } catch (e) { appendLog('操作失败: ' + e); }
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+  function showProgressSection() {
+    document.getElementById('progress-section').classList.add('visible');
+    // reset progress bar color on new job
+    document.getElementById('progress-bar').style.background = '#52c41a';
+    document.getElementById('log-area').value = '';
+  }
+
+  function updateProgress(pct, msg) {
+    pct = Math.max(0, Math.min(100, pct));
+    document.getElementById('progress-bar').style.width = pct + '%';
+    document.getElementById('progress-percent').textContent = pct + '%';
+    if (msg) { document.getElementById('progress-message').textContent = msg; appendLog(msg); }
+  }
+
+  function appendLog(msg) {
+    const area = document.getElementById('log-area');
+    const ts = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    area.value += '[' + ts + '] ' + msg + '\n';
+    area.scrollTop = area.scrollHeight;
+  }
+
+  function enableButtons() {
+    document.getElementById('start-single-btn').disabled = false;
+    document.getElementById('start-batch-btn').disabled = false;
+    document.getElementById('search-btn').disabled = false;
+    document.getElementById('single-spinner').style.display = 'none';
+    document.getElementById('batch-spinner').style.display = 'none';
+  }
+
   function showResults(results) {
     const tbody = document.getElementById('results-body');
     tbody.innerHTML = '';
-
     results.forEach(function(item) {
       const tr = document.createElement('tr');
-
-      // Title
-      const tdTitle = document.createElement('td');
-      tdTitle.className = 'title-cell';
-      if (item.url) {
-        const a = document.createElement('a');
-        a.href = item.url;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.title = item.title || '';
-        a.textContent = item.title || '（无标题）';
-        tdTitle.appendChild(a);
-      } else {
-        tdTitle.textContent = item.title || '（无标题）';
-        tdTitle.title = item.title || '';
-      }
-
-      // Date
-      const tdDate = document.createElement('td');
-      tdDate.textContent = item.date || item.publish_time || '-';
-
-      // Reads
-      const tdReads = document.createElement('td');
-      tdReads.textContent = item.reads !== undefined && item.reads !== null ? item.reads : '-';
-
-      // Likes (在看)
-      const tdLikes = document.createElement('td');
-      tdLikes.textContent = item.likes !== undefined && item.likes !== null ? item.likes : '-';
-
-      // File
-      const tdFile = document.createElement('td');
-      if (item.file) {
-        const filename = item.file.split('/').pop().split('\\').pop();
-        tdFile.textContent = filename;
-        tdFile.title = item.file;
-        tdFile.style.fontFamily = 'monospace';
-        tdFile.style.fontSize = '12px';
-        tdFile.style.color = '#888';
-      } else {
-        tdFile.textContent = '-';
-      }
-
-      tr.appendChild(tdTitle);
-      tr.appendChild(tdDate);
-      tr.appendChild(tdReads);
-      tr.appendChild(tdLikes);
-      tr.appendChild(tdFile);
+      const cells = [
+        (() => { const td = document.createElement('td'); td.className = 'title-cell'; td.textContent = item.title || '（无标题）'; td.title = item.title || ''; return td; })(),
+        (() => { const td = document.createElement('td'); td.textContent = item.date || '-'; return td; })(),
+        (() => { const td = document.createElement('td'); td.textContent = item.reads != null ? item.reads : '-'; return td; })(),
+        (() => { const td = document.createElement('td'); td.textContent = item.likes != null ? item.likes : '-'; return td; })(),
+        (() => {
+          const td = document.createElement('td');
+          if (item.file) {
+            td.textContent = item.file.split('/').pop();
+            td.title = item.file;
+            td.style.cssText = 'font-family:monospace;font-size:12px;color:#888';
+          } else td.textContent = '-';
+          return td;
+        })(),
+      ];
+      cells.forEach(td => tr.appendChild(td));
       tbody.appendChild(tr);
     });
-
     document.getElementById('results-section').classList.add('visible');
   }
 
-  // ── Open output folder ────────────────────────────────────────────────────
   async function openFolder() {
     try {
       const res = await fetch('/api/open-folder');
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        alert('无法打开文件夹：' + (data.message || data.error || res.statusText));
-      }
-    } catch (err) {
-      alert('请求失败：' + err.message);
-    }
+      if (!res.ok) { const d = await res.json().catch(() => ({})); alert('无法打开文件夹：' + (d.message || '')); }
+    } catch (e) { alert('请求失败：' + e.message); }
   }
 </script>
 </body>

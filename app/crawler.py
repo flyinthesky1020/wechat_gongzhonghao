@@ -1,4 +1,5 @@
 import hashlib
+import http.client
 import json
 import os
 import random
@@ -9,6 +10,14 @@ from datetime import datetime, timedelta
 
 import requests
 from bs4 import BeautifulSoup
+
+# Network errors that should trigger a retry instead of skip
+_RETRYABLE = (
+    requests.Timeout,
+    requests.ConnectionError,
+    http.client.IncompleteRead,
+    http.client.RemoteDisconnected,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -25,11 +34,18 @@ class ArticleNotFoundError(Exception): pass
 # ---------------------------------------------------------------------------
 
 class WeChatSession:
+    # Headers for regular article page requests
     BASE_HEADERS = {
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         "Referer": "https://mp.weixin.qq.com/",
         "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+    }
+
+    # Extra headers required for platform AJAX API calls (searchbiz, appmsg, etc.)
+    AJAX_HEADERS = {
+        "X-Requested-With": "XMLHttpRequest",
+        "Accept": "application/json, text/javascript, */*; q=0.01",
     }
 
     def __init__(self, cookie=None):
@@ -49,14 +65,21 @@ class WeChatSession:
 
     def get(self, url, **kwargs):
         self._wait()
-        self._last_request_time = time.time()  # Update BEFORE request, handles timeout case
+        self._last_request_time = time.time()
         try:
-            resp = self.session.get(url, timeout=30, **kwargs)
+            resp = self.session.get(url, timeout=60, **kwargs)
             if resp.status_code == 429:
                 raise RateLimitError("请求频率过高")
             return resp
         except requests.Timeout:
-            raise requests.Timeout("网络连接超时，请检查网络连接")
+            raise requests.Timeout("网络连接超时")
+
+    def ajax_get(self, url, **kwargs):
+        """GET with AJAX headers — used for platform cgi-bin API calls."""
+        extra = dict(kwargs)
+        headers = dict(self.AJAX_HEADERS)
+        headers.update(extra.pop("headers", {}))
+        return self.get(url, headers=headers, **extra)
 
 
 # ---------------------------------------------------------------------------
@@ -67,7 +90,14 @@ TIME_RANGES = {"7d": 7, "30d": 30, "180d": 180, "365d": 365, "all": None}
 
 
 def get_since_timestamp(range_key: str) -> int:
-    """Returns Unix timestamp for the start of the time range. Returns 0 for 'all'."""
+    """Returns Unix timestamp for the start of the time range. Returns 0 for 'all'.
+    Also accepts 'custom_N' where N is the number of days."""
+    if range_key.startswith("custom_"):
+        try:
+            days = int(range_key[7:])
+            return int((datetime.now() - timedelta(days=days)).timestamp())
+        except ValueError:
+            return 0
     days = TIME_RANGES.get(range_key)
     if days is None:
         return 0
@@ -75,97 +105,153 @@ def get_since_timestamp(range_key: str) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Article List Fetcher
+# Account Search  (公众平台 API — 需要 Cookie + Token)
 # ---------------------------------------------------------------------------
 
-def fetch_article_list(biz: str, cookie: str, since_ts: int, progress_callback=None) -> list:
+def search_account(query: str, token: str) -> list:
+    """
+    Search for WeChat public accounts by name via the official account platform.
+    Uses the live Playwright browser session (no cookie extraction needed).
+
+    Returns a list of account dicts with: fakeid, nickname, alias, round_head_img
+    """
+    from .auth import authenticated_get
+
+    params = {
+        "action": "search_biz",
+        "query": query,
+        "token": token,
+        "lang": "zh_CN",
+        "f": "json",
+        "ajax": "1",
+        "random": str(random.random()),
+        "count": "5",
+        "begin": "0",
+    }
+
+    data = authenticated_get("https://mp.weixin.qq.com/cgi-bin/searchbiz", params)
+
+    base_resp = data.get("base_resp", {})
+    ret = base_resp.get("ret", -1)
+
+    if ret == -1:
+        raise CookieExpiredError("登录已过期，请重新扫码登录")
+    if ret != 0:
+        raise Exception(f"搜索失败: {base_resp.get('err_msg', '未知错误')} (ret={ret})")
+
+    return data.get("list", [])
+
+
+# ---------------------------------------------------------------------------
+# Article List Fetcher  (公众平台 API)
+# ---------------------------------------------------------------------------
+
+def fetch_article_list(fakeid: str, token: str, since_ts: int, progress_callback=None, stop_check=None) -> list:
     """
     Fetch all articles from a WeChat public account since a given timestamp.
 
-    Returns list of dicts with keys: title, url, publish_time, cover_img
-
-    WeChat API quirks:
-    - general_msg_list is a JSON STRING nested inside the JSON response (needs 2x json.loads)
-    - Each item can have multiple articles: app_msg_ext_info + multi_app_msg_item_list
-    - ret == -1 means cookie expired
-    - can_msg_continue == 0 means no more pages
+    stop_check: optional callable; returns True to cancel, "pause" to pause.
+    Returns list of dicts with keys: title, url, publish_time, cover_img, digest,
+                                      reads, likes, comments_count
     """
-    session = WeChatSession(cookie)
+    from .auth import authenticated_get
+
     articles = []
-    offset = 0
-    max_pages = 500  # safety limit
+    begin = 0
+    count = 5
+    max_pages = 500
+    rate_limit_wait = 120  # seconds, doubles on each hit
 
     for page in range(max_pages):
+        # --- pause / cancel check ---
+        if stop_check:
+            while True:
+                sig = stop_check()
+                if sig == "cancel":
+                    return articles
+                if sig == "pause":
+                    time.sleep(1)
+                    continue
+                break
+
         if progress_callback:
             progress_callback(f"正在获取文章列表... 第 {page + 1} 页")
 
         params = {
-            "action": "getmsg",
-            "__biz": biz,
+            "action": "list_ex",
+            "begin": begin,
+            "count": count,
+            "fakeid": fakeid,
+            "type": "9",
+            "token": token,
+            "lang": "zh_CN",
             "f": "json",
-            "offset": offset,
-            "count": 10,
-            "is_ok": 1,
+            "ajax": "1",
+            "random": str(random.random()),
         }
 
-        resp = session.get("https://mp.weixin.qq.com/mp/profile_ext", params=params)
-        try:
-            data = resp.json()
-        except (ValueError, Exception):
-            raise CookieExpiredError("微信返回非JSON响应，可能需要重新登录或Cookie已失效")
+        data = authenticated_get("https://mp.weixin.qq.com/cgi-bin/appmsg", params)
 
-        if data.get("ret") == -1:
-            raise CookieExpiredError("Cookie已过期，请重新从Charles复制")
+        base_resp = data.get("base_resp", {})
+        ret = base_resp.get("ret", -1)
 
-        if data.get("ret") != 0:
-            raise Exception(f"微信API错误: {data.get('errmsg', '未知错误')}")
+        if ret == -1:
+            raise CookieExpiredError("登录已过期，请重新扫码登录")
+        if ret == 200013:
+            if progress_callback:
+                progress_callback(f"⚠ 列表API限速，等待 {rate_limit_wait} 秒后继续...")
+            time.sleep(rate_limit_wait)
+            rate_limit_wait = min(rate_limit_wait * 2, 600)
+            begin = max(0, begin - count)  # retry this page
+            continue
+        if ret != 0:
+            raise Exception(f"微信API错误: {base_resp.get('err_msg', '未知错误')} (ret={ret})")
 
-        # IMPORTANT: general_msg_list is a JSON string, not a JSON object
-        msg_list_str = data.get("general_msg_list", "{}")
-        msg_list = json.loads(msg_list_str)
-        items = msg_list.get("list", [])
+        rate_limit_wait = 120  # reset on success
+        app_msg_list = data.get("app_msg_list", [])
 
-        if not items:
+        if not app_msg_list:
             break
 
         reached_time_limit = False
-        for item in items:
-            comm_info = item.get("comm_msg_info", {})
-            publish_time = comm_info.get("datetime", 0)
+        for item in app_msg_list:
+            publish_time = item.get("update_time", 0)
 
             if since_ts > 0 and publish_time < since_ts:
                 reached_time_limit = True
                 break
 
-            # Extract all articles from this item
-            ext_info = item.get("app_msg_ext_info")
-            if not ext_info:
-                continue
+            articles.append({
+                "title": item.get("title", "无标题"),
+                "url": item.get("link", ""),
+                "publish_time": publish_time,
+                "cover_img": item.get("cover", ""),
+                "digest": item.get("digest", ""),
+                # engagement stats directly from management API (may be 0 if not available)
+                "reads": item.get("read_num", 0),
+                "likes": item.get("like_num", 0),
+                "comments_count": item.get("comment_num", item.get("comment_count", 0)),
+            })
 
-            # First article in item
-            articles.append(_extract_article_info(ext_info, publish_time))
-
-            # Additional articles in same post
-            for sub in ext_info.get("multi_app_msg_item_list", []):
-                articles.append(_extract_article_info(sub, publish_time))
-
-        if reached_time_limit or data.get("can_msg_continue") == 0:
+        if reached_time_limit:
             break
 
-        offset += 10
+        total_count = data.get("app_msg_cnt", 0)
+        begin += count
+        if begin >= total_count:
+            break
+
+        # Human-like delay between list pages
+        if page > 0 and page % 5 == 0:
+            # Every 5 pages, take a longer breather (simulating "checking what was found")
+            pause = random.uniform(20, 40)
+            if progress_callback:
+                progress_callback(f"  稍作停顿 {pause:.0f} 秒（避免触发限制）...")
+            time.sleep(pause)
+        else:
+            time.sleep(random.uniform(3, 8))
 
     return articles
-
-
-def _extract_article_info(ext_info: dict, publish_time: int) -> dict:
-    """Extract article metadata from WeChat API response item."""
-    return {
-        "title": ext_info.get("title", "无标题"),
-        "url": ext_info.get("content_url", "").replace("\\u0026", "&").replace("&amp;", "&"),
-        "publish_time": publish_time,
-        "cover_img": ext_info.get("cover", ""),
-        "digest": ext_info.get("digest", ""),
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -232,6 +318,15 @@ def scrape_single_article(url: str, output_dir: str, cookie: str = None, progres
     shares = metadata.get("share_num", 0)  # 转发数
     comment_id = metadata.get("appmsgid", "") or metadata.get("comment_id", "")
 
+    # Try to get live engagement stats via getappmsgext API
+    live_stats = fetch_article_stats(html, url, session)
+    if live_stats.get("read_num"):
+        reads = live_stats["read_num"]
+    if live_stats.get("like_num"):
+        likes = live_stats["like_num"]
+    if live_stats.get("share_num"):
+        shares = live_stats["share_num"]
+
     return {
         "title": title,
         "author": author,
@@ -245,6 +340,38 @@ def scrape_single_article(url: str, output_dir: str, cookie: str = None, progres
         "comment_id": str(comment_id),
         "images_dir": images_dir,
     }
+
+
+# ---------------------------------------------------------------------------
+# Engagement Stats via getappmsgext
+# ---------------------------------------------------------------------------
+
+def fetch_article_stats(html: str, article_url: str, session: "WeChatSession") -> dict:
+    """
+    Get engagement stats (reads, likes, shares) by opening the article URL in
+    the authenticated Playwright browser and reading the DOM after JS renders.
+
+    WeChat renders these numbers via JavaScript — they are NOT in the static HTML.
+    The only reliable way to get them is to let a real browser load the page.
+
+    Returns dict with read_num, like_num, share_num as strings
+    (WeChat may format them as '10万+', '1000+', etc.).
+    """
+    try:
+        from .auth import navigate_and_extract_stats, is_logged_in
+        if not is_logged_in():
+            return {}
+        result = navigate_and_extract_stats(article_url)
+        print(
+            f"[stats] reads={result.get('read_num','')}  "
+            f"likes={result.get('like_num','')}  "
+            f"shares={result.get('share_num','')}",
+            file=sys.stderr,
+        )
+        return result
+    except Exception as e:
+        print(f"[stats] nav failed: {e}", file=sys.stderr)
+        return {}
 
 
 # ---------------------------------------------------------------------------
@@ -269,18 +396,21 @@ def _extract_js_metadata(html: str) -> dict:
         "comment_id": r'var\s+comment_id\s*=\s*["\']?(\w+)["\']?',
     }
 
-    # Numeric variables
+    # Numeric variables — WeChat uses several different embedding formats
     num_patterns = {
-        "read_num": r'["\']read_num["\']\s*:\s*(\d+)',
-        "like_num": r'["\']like_num["\']\s*:\s*(\d+)',
-        "share_num": r'["\']share_num["\']\s*:\s*(\d+)',
-        "comment_count": r'["\']comment_count["\']\s*:\s*(\d+)',
+        # JSON-style: "read_num": 1234
+        "read_num": r'"read_num"\s*:\s*(\d+)',
+        "like_num": r'"like_num"\s*:\s*(\d+)',
+        "share_num": r'"share_num"\s*:\s*(\d+)',
+        "comment_count": r'"comment_count"\s*:\s*(\d+)',
+        # Fallback: var read_num = 1234; (older style)
+        "_read_num_var": r'var\s+read_num\s*=\s*(\d+)',
+        "_like_num_var": r'var\s+like_num\s*=\s*(\d+)',
     }
 
     for key, pattern in str_patterns.items():
         match = re.search(pattern, html)
         if match:
-            # Unescape HTML entities and unicode escapes
             value = match.group(1)
             value = value.replace('\\u003C', '<').replace('\\u003E', '>').replace('\\u0026', '&')
             metadata[key] = value
@@ -289,9 +419,16 @@ def _extract_js_metadata(html: str) -> dict:
         match = re.search(pattern, html)
         if match:
             try:
-                metadata[key] = int(match.group(1))
+                val = int(match.group(1))
             except ValueError:
-                metadata[key] = 0
+                val = 0
+            # Map fallback var-style keys to canonical names
+            if key == "_read_num_var" and "read_num" not in metadata:
+                metadata["read_num"] = val
+            elif key == "_like_num_var" and "like_num" not in metadata:
+                metadata["like_num"] = val
+            elif not key.startswith("_"):
+                metadata[key] = val
 
     return metadata
 
@@ -309,26 +446,21 @@ def download_images(soup, images_dir: str, article_url: str, session: WeChatSess
     Filename is MD5 hash of URL (without query params) + extension.
     """
     for img in soup.find_all("img"):
-        # Prefer data-src (lazy loading) over src
         src = img.get("data-src") or img.get("src", "")
 
-        if not src or src.startswith("data:"):  # skip base64 placeholders
+        if not src or src.startswith("data:"):
             continue
 
         if not src.startswith("http"):
             continue
 
         try:
-            # Generate stable filename from URL (strip query params for hash)
             url_for_hash = src.split("?")[0]
-
-            # Guess extension from URL
             ext = _guess_image_extension(src)
             filename = hashlib.md5(url_for_hash.encode()).hexdigest()[:16] + ext
             local_path = os.path.join(images_dir, filename)
 
             if not os.path.exists(local_path):
-                # Download with article URL as referer
                 headers = {"Referer": article_url}
                 img_resp = session.get(src, headers=headers)
                 img_resp.raise_for_status()
@@ -336,13 +468,11 @@ def download_images(soup, images_dir: str, article_url: str, session: WeChatSess
                 with open(local_path, "wb") as f:
                     f.write(img_resp.content)
 
-            # Update img tag to use local path
             img["src"] = f"images/{filename}"
             if img.get("data-src"):
                 img["data-src"] = f"images/{filename}"
 
         except Exception as e:
-            # Don't abort article for failed image - just log
             print(f"[警告] 图片下载失败 {src[:50]}...: {e}", file=sys.stderr)
             continue
 
@@ -350,18 +480,17 @@ def download_images(soup, images_dir: str, article_url: str, session: WeChatSess
 def _guess_image_extension(url: str) -> str:
     """Guess image file extension from URL."""
     url_path = url.split("?")[0].lower()
-    # WeChat CDN uses mmbiz_png, mmbiz_jpg etc. in the URL path
     for segment, ext in [("mmbiz_png", ".png"), ("mmbiz_gif", ".gif"), ("mmbiz_webp", ".webp"), ("mmbiz_jpg", ".jpg"), ("mmbiz_jpeg", ".jpg")]:
         if segment in url_path:
             return ext
     for ext in [".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg"]:
         if ext in url_path:
             return ext
-    return ".jpg"  # default
+    return ".jpg"
 
 
 # ---------------------------------------------------------------------------
-# Comments (placeholder — full implementation in Task 6)
+# Comments Fetcher
 # ---------------------------------------------------------------------------
 
 def fetch_all_comments(comment_id: str, cookie: str, progress_callback=None) -> list:
@@ -371,17 +500,9 @@ def fetch_all_comments(comment_id: str, cookie: str, progress_callback=None) -> 
     Returns list of comment dicts with keys:
       nickname, create_time, content, like_num, reply_list
 
-    Each reply in reply_list has: nickname, create_time, content
-
     WeChat Comments API:
     GET https://mp.weixin.qq.com/mp/appmsg_comment
         ?action=getcomment&content_id={comment_id}&offset=0&limit=100&f=json
-
-    Notes:
-    - Requires valid cookie
-    - Returns empty list if comments disabled (empty response or missing fields)
-    - `is_end` field in response indicates no more pages
-    - comment_id is the `appmsgid` from the article page JS variables
     """
     if not comment_id or not cookie:
         return []
@@ -421,8 +542,7 @@ def fetch_all_comments(comment_id: str, cookie: str, progress_callback=None) -> 
             break
 
         for comment in comment_list:
-            parsed = _parse_comment(comment)
-            all_comments.append(parsed)
+            all_comments.append(_parse_comment(comment))
 
         if data.get("is_end") == 1 or len(comment_list) < limit:
             break
